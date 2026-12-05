@@ -1,0 +1,319 @@
+HEARTH MODDING GUIDE - making your own mods for Hearth Loader
+For Exanima 0.9.5.2 x64 and Hearth Loader 0.9.6 or later.
+
+This guide walks you from nothing to a working mod. It assumes you can read
+a little C. You don't need to know how Exanima works inside yet: section 8
+explains how people find that out.
+
+Files that come with it (in HearthLoader\SDK):
+  hearth_sdk.h                   the loader's interface, with notes on everything
+  Example\HelloHearth.c          a small, complete example mod
+  Example\HelloHearth.hearth.ini its manifest
+  Example\HelloHearth.dll        the example, built and ready to try
+  Example\hearth_sdk.h           a copy of the header, so the example builds
+If you have Hearth mods installed, their full source is in
+HearthLoader\Source\mods. Those are the best examples of real work: maps,
+cameras, saving, combat.
+
+
+1. WHAT A HEARTH MOD IS
+-----------------------
+A mod is two files in Exanima\HearthLoader\Mods:
+
+  MyMod.dll           your code, built as a 64-bit Windows DLL
+  MyMod.hearth.ini    a short text file that tells Hearth about it
+
+When the game starts, Hearth reads every .hearth.ini in that folder, loads
+the DLL next to it and calls one function in it: HearthModInitialize. From
+there your mod does whatever it likes: adds settings, shows messages, reads
+or changes the game.
+
+The player can switch your mod off in F10 -> Mods, like any other.
+
+
+2. WHAT YOU NEED
+----------------
+- A C compiler that makes 64-bit Windows DLLs. Any of these:
+    * MSYS2 (free): install it, open the "UCRT64" shell, then run
+        pacman -S mingw-w64-ucrt-x86_64-gcc
+    * w64devkit (free, one zip, nothing to install)
+    * Visual Studio Community (free): use the "x64 Native Tools" prompt
+- hearth_sdk.h (in HearthLoader\SDK).
+- Exanima 0.9.5.2, 64-bit, with Hearth Loader installed.
+
+C++ works too. Wrap the header in extern "C" and export your function with
+extern "C" so its name isn't changed.
+
+
+3. TRY THE EXAMPLE FIRST
+------------------------
+1. Copy HelloHearth.dll and HelloHearth.hearth.ini from SDK\Example into
+   HearthLoader\Mods.
+2. Start the game and load a save.
+3. Press F7: your health shows at the top of the screen.
+4. Press F10: there's a "Hello Hearth" settings page and a "Hello tab".
+
+Now build it yourself, so you know your compiler works. Open a command
+prompt in SDK\Example (hearth_sdk.h is already there) and run one of:
+
+  gcc -O2 -shared -o HelloHearth.dll HelloHearth.c -luser32          (MSYS2)
+  x86_64-w64-mingw32-gcc -O2 -shared -o HelloHearth.dll HelloHearth.c -luser32
+  cl /O2 /LD HelloHearth.c user32.lib                                (Visual Studio)
+
+Close the game, copy your new DLL over the old one, start again. If F7 still
+works, you're ready. Change a message in the code, build, try again.
+
+IMPORTANT: Windows locks a mod's DLL while the game is running. Close the game
+before you copy a new build in, or the copy fails.
+
+
+4. THE MANIFEST (.hearth.ini)
+-----------------------------
+  [Mod]
+  Id=MyMod                  letters, digits, _ and - only. Must be unique.
+  Name=My Mod               what players see in F10 -> Mods
+  Version=1.0.0
+  Author=your name
+  RequiredHearth=1          the interface version you were built for (1 for now)
+  Depends=OtherMod          optional: Ids of mods that must load first,
+                            separated by commas
+
+The file name (MyMod.hearth.ini) must match the DLL name (MyMod.dll).
+Mods load in alphabetical order of file name, except that Depends always
+loads the other mod first. If something it depends on is missing, your mod
+isn't loaded and the log says why.
+
+
+5. STARTING UP
+--------------
+Your DLL exports one function:
+
+  __declspec(dllexport) void HearthModInitialize(const HearthInitV1 *ctx);
+
+Hearth calls it once, on the game's main thread, very early: before the
+game has opened its window or loaded anything. So:
+
+- Keep it quick. Register your settings, install your hooks, start a thread.
+  Don't wait for anything here; the game is waiting for you.
+- The game world doesn't exist yet. No player, no level. Check for those
+  later, from your own thread (see HelloHearth's worker).
+
+What ctx gives you:
+  ctx->log        write a line to the Hearth log: ctx->log(L"[MyMod] Hello");
+  ctx->configDir  a folder just for you (HearthLoader\Config\<your Id>):
+                  keep your own files and data there
+  ctx->loaderDir  the HearthLoader folder
+
+Everything else, you ask HearthCore.dll for:
+
+  HMODULE core = GetModuleHandleW(L"HearthCore.dll");
+  HearthGetApiFn get = (HearthGetApiFn)GetProcAddress(core, "HearthGetSettingsApi");
+  const HearthSettingsApiV1 *settings = get ? get(1) : NULL;
+
+The same way for: HearthGetNotifyApi, HearthGetPanelApi, HearthGetHooksApi,
+HearthGetCallHookApi and HearthGetCameraHookHost. Each one gives NULL if this
+Hearth doesn't have it, so check before you use it.
+
+Two plain functions too (also found with GetProcAddress):
+  HearthInputCaptured()  1 while the player is binding a key or typing in
+                         the F10 menu. Ignore your hotkeys then.
+  HearthMenuOpen()       1 while the F10 menu or a full-screen view (like
+                         the full map) is open. (Hearth 0.9.6 and later.)
+And for controllers and on-screen bars (Hearth 0.9.8 and later):
+  HearthMenuState()      0 = closed, 1 = the F10 menu, 2 = a full-screen view.
+  HearthMenuNav(action)  moves the menu's highlight: up, down, left, right,
+                         OK, Back, previous or next tab (HEARTH_NAV_... in
+                         hearth_sdk.h). The Controller mod uses it.
+  HearthSetMessageTop(px) if your mod draws a bar across the top of the
+                         window, give its bottom edge so Hearth's messages
+                         appear below it (0 when it's hidden).
+
+
+6. SETTINGS PAGES
+-----------------
+Describe your settings in a table and register it. Hearth draws the page in
+F10, saves the values for you, and loads them again next time. Values are
+saved in HearthLoader\Config\<page id>\<page id>.ini as soon as the player
+changes them.
+
+Each setting is one line in the table (see g_defs in HelloHearth.c):
+
+  { sizeof(HearthSettingV1), TYPE, L"IniName", L"Label", L"Short label",
+    L"Help text", L"Second help line", default, min, max, step },
+
+The types:
+  HEARTH_BOOL    an on/off switch (0 or 1)
+  HEARTH_INT     a whole number slider
+  HEARTH_FLOAT   a slider with decimals
+  HEARTH_KEY     a key binding. It shows in F10 -> Controls, not on your page.
+                 Default: HEARTH_KEY_VALUE(VK_F7, 0), or with HEARTH_MOD_SHIFT
+                 etc. for Shift+F7.
+  HEARTH_BUTTON  a button. Each press adds 1 to its value: watch for the value
+                 going up, then do the thing.
+
+Named choices: give a HEARTH_INT setting a second help line that starts with
+"choices:" and it shows buttons instead of a slider:
+  L"choices:Small|Medium|Large"  with min 1, max 3  ->  Small = 1, Large = 3
+Up to 32 names. When they don't fit side by side (Hearth 0.9.9+), the row shows
+"< Medium (2 of 3) >" and steps through them.
+
+More tags for the second help line (Hearth 0.9.9+; older versions ignore them):
+  L"section:Advanced"   a heading and a divider line above this setting
+  L"needs:MySwitch"     greyed out until the switch with id MySwitch is on
+Put tags first and join them with ';', then the choices or a second help line:
+  L"needs:MySwitch;choices:Small|Medium|Large"
+  L"section:Advanced;needs:MySwitch"
+
+Reading a value, from any thread:
+  double v;
+  settings->GetValue(pageHandle, index, &v);
+
+Reading a few times a second is fine and simple, and it means your mod reacts
+the moment the player changes something.
+
+A page can hold up to 64 settings. If you want more than one page, register
+more (each with its own id).
+
+
+7. TALKING TO THE PLAYER
+------------------------
+Messages: a short line at the top of the game window, with a sound.
+
+  notify->Notify(L"Saved!", HEARTH_NOTE_GOOD);
+
+  HEARTH_NOTE_INFO   no sound          HEARTH_NOTE_GOOD  a chime
+  HEARTH_NOTE_BAD    a warning sound
+  add | HEARTH_NOTE_SILENT for no sound, | HEARTH_NOTE_LOG_ONLY for the log only.
+
+The player decides in F10 whether messages and sounds are shown at all, so
+you don't need your own switch for that. Works from any thread.
+
+Your own tab in F10 (a "panel"): for anything more than switches and sliders.
+Register a draw function. While the player has your tab open, Hearth calls it
+every frame with simple controls: Text, Button, Choice, Search, List, Slider,
+Canvas (a picture you draw yourself, with mouse input), SameLine and Space.
+Controls go top to bottom. See draw_tab in HelloHearth.c.
+
+  panels->RegisterPanel(L"MyModTab", L"My tab", draw_tab, NULL);
+
+A full-screen view (like Map System's full map): RegisterScreen instead,
+then Open(id) when you want it shown. Esc closes it.
+
+Draw functions run on the game's drawing thread, every frame. Keep them fast:
+no saving files or long work in there. Hand that to your own thread.
+
+
+8. READING AND CHANGING THE GAME
+--------------------------------
+This is where mods get interesting, and where they can crash the game, so
+go slowly.
+
+Where things are
+Everything in the game lives at an address in memory. Addresses in Exanima.exe
+are written as an offset from where the program sits:
+
+  uint8_t *exe = (uint8_t *)GetModuleHandleW(NULL);
+  uint8_t *player = *(uint8_t **)(exe + 0x4F0830);     // may be NULL
+
+Some things we know in Exanima 0.9.5.2 x64 (used by the Hearth mods):
+  exe + 0x4F0830     pointer to the player character (NULL in menus)
+    + 0xD58            float, health
+    + 0xD5C            float, red health (how far health can come back)
+    + 0x103C           float, maximum health
+    + 0xB34            three floats, position
+  exe + 0x4F0D00     the level's file name, e.g. "exanima02.rfc" (16 bytes)
+
+These only hold for this exact game version. A game update moves them.
+
+Always check before you read
+Memory comes and goes: during loading, in menus, when a character dies.
+Reading an address that isn't there crashes the game. So check first, every
+time. HelloHearth has a readable() function that does this with
+VirtualQuery; copy it. Also check values make sense (a health of 1e30 means
+you're reading the wrong thing).
+
+How people find addresses
+With tools like Cheat Engine (search for a value, change it in game, search
+again), x64dbg (a debugger) and Ghidra (to read the game's code). It takes
+patience. The Hearth mods' source code is full of notes on what each address
+does: start there.
+
+Changing the game's behaviour: hooks
+To make the game run your code at some moment, you redirect one of its
+function calls to your own function. Don't patch the game's code yourself.
+Ask Hearth: it checks the game code is what you expect first, refuses clashes
+with other mods, and can undo it all.
+
+- CALL hooks (HearthGetCallHookApi): redirect one "call" instruction in the
+  game to your function. You give its address and where it calls now. If
+  another mod hooked the same call, Hearth chains you: always finish by
+  calling the function Hearth gave you in *next, never the game's directly,
+  so both mods run.
+
+    static uint64_t (*next_fn)(void *);
+    static uint64_t my_fn(void *a) { /* your code */ return next_fn(a); }
+    api->Install(L"MyMod", exe + 0x123456, exe + 0x0ABCDE,
+                 (void *)my_fn, (void **)&next_fn, &result);
+
+- Pointer hooks (HearthGetHooksApi): swap a function pointer the game keeps
+  in a table for yours.
+- Camera hooks (HearthGetCameraHookHost): the camera and movement calls
+  First Person uses.
+
+Your hook runs on whichever thread the game calls it from (usually the main
+game thread). Keep it quick and never let it crash: check everything.
+
+Drawing on top of the game
+Two ways:
+  - A panel or full-screen view (section 7). The easiest.
+  - A window of your own that sits over the game, like the Map System
+    mini-map or First Person's helmet view: a see-through, click-through
+    window. Hide it when HearthMenuOpen() returns 1 or the game isn't in
+    front. Both mods' source shows how.
+
+
+9. THREADS IN SHORT
+-------------------
+  HearthModInitialize          game main thread, once, very early
+  Panel / screen draw          game drawing thread, every frame
+  Your hooks                   the thread the game calls them on
+  Notify, GetValue             safe from any thread
+  Your own thread              yours: polling keys, timers, saving files
+
+Most mods do their work in their own thread, looping with a short Sleep.
+
+
+10. WHEN IT DOESN'T WORK
+------------------------
+- Read the log: HearthLoader\Logs, newest file. Hearth writes there why a
+  mod was skipped (missing DLL, a missing Depends, switched off) and every
+  line your mod logs.
+- Want to watch the log live? Set Console=1 under [Loader] in
+  HearthLoader\HearthLoader.ini: a console window opens with the game.
+- "could not be loaded (Windows error 193)": your DLL is 32-bit. Build 64-bit.
+- "could not be loaded (Windows error 126)": your DLL needs another DLL that
+  isn't there. Link the compiler's runtime statically (-static-libgcc with
+  MinGW) or ship what it needs.
+- "has no HearthModInitialize": the function isn't exported. Check
+  __declspec(dllexport), and extern "C" in C++.
+- The game crashes: almost always a bad read or a hook. Log before and after
+  each step to find which one, and add readable() checks.
+- Your mod is switched off and you can't remember why: F10 -> Mods, or
+  DisabledMods in HearthLoader.ini.
+
+
+11. SHARING YOUR MOD
+--------------------
+- Zip it so the files land in the right place when extracted into the
+  Exanima folder:
+    HearthLoader\Mods\MyMod.dll
+    HearthLoader\Mods\MyMod.hearth.ini
+    HearthLoader\Documentation\MyMod-README.txt     (recommended)
+- Say which game version and Hearth version it needs.
+- Never ship your HearthLoader\Config folder: that's your own settings.
+- Sharing your source is up to you. If you build on the Hearth mods' code,
+  keep their MIT licence notice with it.
+
+
+Questions, bugs or a mod to show off? Find Hearth Loader on ModHold.
+Hearth Loader is by ColtonDev, open source under the MIT License.

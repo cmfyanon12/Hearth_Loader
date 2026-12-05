@@ -1,0 +1,9 @@
+# Build output
+build/
+*.zip
+*.dll
+*.o
+*.obj
+*.exp
+*.lib
+*.pdb
