@@ -9,7 +9,13 @@ An open-source mod loader for **Exanima 0.9.5.2 (64-bit)**, by ColtonDev.
 
 ## Install (players)
 
-Download `HearthLoader-<version>.zip` from the releases. (`HearthLoader-SDK-<version>.zip` is the same loader plus the modding kit and source.) Put its contents in the Exanima folder (the one with `Exanima.exe`):
+**Download:**
+- ModHold: https://modholdmods.com/g/exanima/mods/2831/hearth-loader
+- Nexus Mods: https://www.nexusmods.com/exanima/mods/26
+
+Get the main file (`HearthLoader-<version>.zip`). The optional SDK file is the same loader plus the modding kit and source.
+
+Put the zip's contents in the Exanima folder (the one with `Exanima.exe`):
 
 ```
 winmm.dll                          starts the loader with the game
