@@ -1,70 +1,68 @@
 # Hearth Loader
 
-An open-source mod loader for **Exanima 0.9.5.2 (64-bit)**, by ColtonDev.
+A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game starts and gives each one a tab in an in-game settings menu. Press F10 and there it is. Change settings, rebind keys, turn mods off, all without leaving the game or opening a single .ini file. (You still can. I won't stop you.)
 
-- Loads mods from `HearthLoader\Mods` when the game starts.
-- **F10** opens a settings menu inside the game, with a tab for every mod.
-- Mods can add settings, key bindings, buttons, their own menu tabs and on-screen messages.
-- Mods can be switched on or off from the menu.
+Mods can also add buttons, their own menu tabs and little messages at the top of the screen.
 
-## Install (players)
+## Installing
 
-**Download:**
+Get it from ModHold or Nexus:
+
 - ModHold: https://modholdmods.com/g/exanima/mods/2831/hearth-loader
-- Nexus Mods: https://www.nexusmods.com/exanima/mods/26
+- Nexus: https://www.nexusmods.com/exanima/mods/26
 
-Get the main file (`HearthLoader-<version>.zip`). The optional SDK file is the same loader plus the modding kit and source.
+You want `HearthLoader-<version>.zip`. There's also an SDK download, which is the same loader plus the modding kit and source. If you just want to play, skip it.
 
-Put the zip's contents in the Exanima folder (the one with `Exanima.exe`):
+Unzip it into your Exanima folder, the one with `Exanima.exe` in it. You should end up with:
 
-```
-winmm.dll                          starts the loader with the game
-HearthLoader\HearthCore.dll        the loader
-```
+- `winmm.dll`
+- `HearthLoader\HearthCore.dll`
 
-The full player guide is in [docs/HearthLoader-README.txt](docs/HearthLoader-README.txt).
+Start the game and hit F10. Menu shows up? You're done. Go get beaten up in a basement.
 
-## Build
+No menu? Look in `HearthLoader\Logs`, the log usually says why. The longer player guide is in [docs/HearthLoader-README.txt](docs/HearthLoader-README.txt).
 
-You need MinGW-w64, the 64-bit Windows C compiler.
+## Building it yourself
 
-- **Linux:** install `mingw-w64` and run `./build.sh`
-- **Windows:** install MSYS2. In the UCRT64 shell, run
-  `pacman -S mingw-w64-ucrt-x86_64-gcc`, then `CC=gcc ./build.sh`
+You need MinGW-w64.
 
-```
-./build.sh        builds into build/, laid out like a player install
-./build.sh zip    also makes the player zip and the SDK zip
-```
+Linux: install `mingw-w64` and run `./build.sh`. That's it.
 
-The version number comes from `HEARTH_VERSION` in `src/core.h`.
-
-## Folders
+Windows: install MSYS2, open the UCRT64 shell, then run:
 
 ```
-src/        the loader's code
-sdk/        hearth_sdk.h (the mod interface) and the modding guide
-sdk/example the HelloHearth example mod
-docs/       the player readme that goes in the release zips
-build.sh    builds everything and packs the release
+pacman -S mingw-w64-ucrt-x86_64-gcc
+CC=gcc ./build.sh
 ```
 
-## Writing mods
+`./build.sh` builds into `build/`, laid out like a player's install. `./build.sh zip` also packs both release zips.
 
-Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It walks you from nothing to a working mod, using the example in `sdk/example`.
-The full reference is [sdk/hearth_sdk.h](sdk/hearth_sdk.h).
+The version number is `HEARTH_VERSION` in `src/core.h`, in case you're wondering why your build still says the old one.
+
+## What's where
+
+| Folder | What's in it |
+| --- | --- |
+| `src/` | the loader |
+| `sdk/` | `hearth_sdk.h` and the modding guide |
+| `sdk/example/` | HelloHearth, a tiny example mod |
+| `docs/` | the player readme that ships in the zips |
+| `build.sh` | builds and packs everything |
+
+## Making mods
+
+Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It takes you from an empty folder to a working mod using HelloHearth, which exists purely to be copied and messed with. After that, [sdk/hearth_sdk.h](sdk/hearth_sdk.h) has everything else. It's long. Sorry.
 
 ## How it works
 
-- Exanima loads `winmm.dll` from its own folder. Hearth's `winmm.dll` passes every call on to the real Windows one.
-- It briefly takes over the game's start point, so mods start before any game code runs.
-- The menu is drawn with OpenGL just before each frame is shown.
-- The loader checks every hook against the game code and refuses clashes between mods.
+Exanima loads `winmm.dll` from its own folder without asking any questions, so Hearth brings its own. It passes every call on to the real Windows one, borrows the game's start point for a moment so mods get going before any game code runs, and draws the menu with OpenGL right before each frame hits the screen.
+
+Hooks get checked against the game code first. If two mods go for the same spot, the loader breaks it up before it turns into a brawl.
 
 ## AI disclosure
 
-AI assisted. AI was used to restructure my existing hand-written code so it would be easier to understand for new modders. AI was also used to find bugs throughout development, and to help with formatting the user guides.
+AI was used to restructure my existing hand-written code so that it would be easier to understand for new modders. AI was used to find bugs throughout the development processes.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, so do what you want with it. If you're able to improve on something though, please contribute. I'd really appreciate it.
