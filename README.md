@@ -2,7 +2,7 @@
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game starts and gives each one a tab in an in-game settings menu. Press F10 and there it is. Change settings, rebind keys, turn mods off, all without leaving the game or opening a single .ini file. (You still can. I won't stop you.)
 
-Mods can also add buttons, their own menu tabs and little messages at the top of the screen.
+Mods can also add buttons, their own menu tabs and little messages at the top of the screen. There's obviously A LOT more capability, I'm actively working on maintaining this tool in my free time. If you want a feature added, please message me on Nexus Mods or Modholdmods. If you have a mod that you would like compatability with, I'd be happy to take a look at it! 
 
 ## Installing
 
