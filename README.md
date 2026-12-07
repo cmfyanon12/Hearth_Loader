@@ -4,6 +4,8 @@ A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game star
 
 Mods can also add buttons, their own menu tabs and little messages at the top of the screen. There's obviously A LOT more capability, I'm actively working on maintaining this tool in my free time. If you want a feature added, please message me on Nexus Mods or Modholdmods. If you have a mod that you would like compatability with, I'd be happy to take a look at it! 
 
+**Heads up:** Hearth is still experimental, which is why it isn't at 1.0 yet. Things can change or break between versions, and that includes how mods talk to the loader. A full 1.0 release is coming once it's feature complete.
+
 ## Installing
 
 Get it from ModHold or Nexus:
@@ -58,6 +60,10 @@ Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It take
 Exanima loads `winmm.dll` from its own folder without asking any questions, so Hearth brings its own. It passes every call on to the real Windows one, borrows the game's start point for a moment so mods get going before any game code runs, and draws the menu with OpenGL right before each frame hits the screen.
 
 Hooks get checked against the game code first. If two mods go for the same spot, the loader breaks it up before it turns into a brawl.
+
+## Network disclosure
+
+Hearth itself doesn't connect to the Internet. There's no update checker, and it doesn't send anything anywhere. Mods are separate programs though, so only install mods from people you trust.
 
 ## AI disclosure
 

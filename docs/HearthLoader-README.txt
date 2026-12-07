@@ -4,6 +4,10 @@ by ColtonDev. Open source, MIT license.
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
 starts and gives them a settings menu inside the game.
 
+Heads up: Hearth is still experimental, which is why it isn't at 1.0 yet.
+Things can change or break between versions, including how mods talk to the
+loader. A full 1.0 release is coming once it's feature complete.
+
 INSTALL
 Put these two in your Exanima folder (the one with Exanima.exe):
 
@@ -97,6 +101,11 @@ over the game's pointer to wglSwapBuffers, draws, then calls the original.
 While the menu is open it takes the game window's mouse and keyboard input,
 and holds back SetCursorPos/ClipCursor (from the game and from mods) so the
 mouse can move freely.
+
+NETWORK DISCLOSURE
+Hearth itself doesn't connect to the Internet. There's no update checker, and
+it doesn't send anything anywhere. Mods are separate programs though, so only
+install mods from people you trust.
 
 AI DISCLOSURE
 AI was used to restructure my existing hand-written code so that it would be
