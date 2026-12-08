@@ -1,4 +1,4 @@
-HEARTH LOADER 0.9.11
+HEARTH LOADER 0.9.28
 by ColtonDev. Open source, MIT license.
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
@@ -9,10 +9,14 @@ Things can change or break between versions, including how mods talk to the
 loader. A full 1.0 release is coming once it's feature complete.
 
 INSTALL
-Put these two in your Exanima folder (the one with Exanima.exe):
+Put these in your Exanima folder (the one with Exanima.exe):
 
   winmm.dll                      starts the loader with the game
   HearthLoader\HearthCore.dll    the loader itself
+  HearthLoader\AddressLibrary\   where everything lives in your game version
+
+Updating? Unzip the new one over the old one and say yes to replacing files.
+Your mods and their settings stay put.
 
 Start the game and press F10. If the menu shows up, you're good.
 
@@ -74,6 +78,30 @@ settings are kept.
 The switches are saved in HearthLoader.ini as
 [Loader] DisabledMods=ModId1,ModId2 if you'd rather edit it by hand.
 
+HEARTH ADDRESS LIBRARY
+Inspired by Skyrim's Address Library. Mods ask Hearth for the game things they
+need by name, and Hearth looks them up in a table for your game version
+(HearthLoader\AddressLibrary). After a game update only that table needs
+redoing, not every mod. If a mod needs something the table doesn't have, that
+mod stays off and the log says which name, instead of crashing your game.
+The log also says which game version Hearth found.
+
+CONTENT PACKS
+New and replaced game content, without touching any of the game's files. Each
+pack is a folder in HearthLoader\Content. When the game reads one of its
+packages, Hearth adds the pack's entries (or swaps in the pack's copy of one
+the game already has). A pack's Items.txt adds new items, each a copy of a
+game item with its own name and stats (Item Adder makes these for you). Items
+keep the same id every time you play, so saves stay safe. If you remove a
+pack, its items are kept as plain copies so saves with them still load.
+
+MODS THAT CARRY OTHER MODS
+A mod can have other mods built into it (the Delve does). While it's on,
+Hearth doesn't start the separate copies: F10 -> Mods shows them as
+"Off - built into <mod>", and a message on screen tells you which and why.
+Your own on/off choices are kept, and they start again if you switch the
+bigger mod off.
+
 LOGS
 HearthLoader\Logs, newest 10 kept. If something breaks, look here first.
 Set [Loader] Console=1 in HearthLoader.ini for a live console window.
@@ -100,7 +128,9 @@ The menu is drawn with OpenGL just before each frame is shown. Hearth takes
 over the game's pointer to wglSwapBuffers, draws, then calls the original.
 While the menu is open it takes the game window's mouse and keyboard input,
 and holds back SetCursorPos/ClipCursor (from the game and from mods) so the
-mouse can move freely.
+mouse can move freely. The game doesn't see your mouse clicks while the menu
+or a mod's full-screen view (like a map) is open, so you won't swing your
+weapon by accident.
 
 NETWORK DISCLOSURE
 Hearth itself doesn't connect to the Internet. There's no update checker, and

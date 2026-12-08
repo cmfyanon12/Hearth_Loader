@@ -15,7 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEARTH_VERSION L"0.9.11"
+#define HEARTH_VERSION L"0.9.28"
 
 /* ---- logging (core.c) ---- */
 void hlog(const wchar_t *fmt, ...);
@@ -61,8 +61,15 @@ const void *hooks_api(void);
 const void *camera_host(void);
 const void *call_hook_api(void);
 const void *notify_api(void);
+void addrlib_init(void);
+uint32_t addr_rva(const char *name);      /* Hearth Address Library: a game thing by name, 0 = not known in this version */
+const wchar_t *addrlib_notice(void);
+const void *address_api(void);
+void *address_get(const char *name);
+void content_init(void);
 void notify_init(void);
 void hearth_notify(const wchar_t *text, int kind);
+int hearth_overlay_ready(void);
 void hooks_shutdown_report(void);
 
 /* ---- UI (ui.c: hotkey, fallback window; overlay.c: in-game menu) ---- */
@@ -97,6 +104,8 @@ void assets_dev_list(const wchar_t *iniPath);
 typedef struct {
     wchar_t id[64], name[96], version[32], author[64], dll[MAX_PATH], ini[MAX_PATH];
     wchar_t depends[256];
+    wchar_t replaces[256];            /* 0.9.26: [Mod] Replaces= - mods this one carries inside itself; they are not started while this one is on */
+    wchar_t replacedBy[64];           /* 0.9.26: the id of the running mod that carries this one (so it was not started) */
     int requiredSdk, requiredHooks, requiredCameraHooks, requiredHearth;
     int loaded, failed, offAtStart;   /* offAtStart: switched off (DisabledMods) when the game started */
     HMODULE module;

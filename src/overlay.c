@@ -1354,6 +1354,7 @@ typedef struct { uint32_t size, version; void (*Notify)(const wchar_t *text, int
 static const NotifyApiV1 k_notifyApi = { sizeof(NotifyApiV1), 1, notify };
 const void *notify_api(void) { return &k_notifyApi; }
 void hearth_notify(const wchar_t *text, int kind) { notify(text, kind); }
+int hearth_overlay_ready(void) { return g_ovWnd != NULL; }   /* 0.9.28: the game window is known - messages can be seen */
 
 /* a mod's panel drawn into a rectangle (a menu tab, or a full screen) */
 static void panel_body(Panel *pn, int idx, const Input *in, float rx0, float ry0, float rx1, float ry1, int title, wchar_t *helpBuf)
@@ -1561,10 +1562,13 @@ static void draw_menu(float W, float H, const Input *in)
             if (my0 + rowH > scroll + (vy1 - vy0)) scroll = my0 + rowH - (vy1 - vy0);
             if (g_nav[NAV_OK] || g_nav[NAV_LEFT] || g_nav[NAV_RIGHT]) {
                 const ModInfo *m = &g_mods[order[navMod]];
+                if (m->replacedBy[0] && !m->loaded) {                  /* 0.9.27: built into a running mod - its switch is off and locked */
+                    wchar_t msg[260]; _snwprintf(msg, 259, L"%ls is off: another mod that is on has it built in. Switch that mod off to use this one.", m->name); msg[259] = 0; set_status(msg);
+                } else {
                 int want = !mod_wanted_on(m->id);
                 mod_set_wanted(m->id, want);
                 wchar_t msg[200]; _snwprintf(msg, 199, L"%ls will be %ls the next time you start the game.", m->name, want ? L"on" : L"off"); msg[199] = 0;
-                set_status(msg);
+                set_status(msg); }
             }
         }
         float sb = scroll_area((Input *)in, rx0, vy0, rx1, vy1, g_modCount * rowH, &scroll, rowH);
@@ -1581,14 +1585,17 @@ static void draw_menu(float W, float H, const Input *in)
             int over = inView && hit(in, rx0, y0, xe, y1);
             if (over) { rect(rx0, y0, xe, y1, C(0x201812, 1)); hoverMod = i; }
             if (r == navMod) { rect(rx0, y0, xe, y1, C(0x2A2018, 1)); frame(rx0, y0, xe, y1, 2 * s, C(0xF0C060, 1)); hoverMod = i; }
-            int want = mod_wanted_on(m->id);
+            int builtIn = m->replacedBy[0] && !m->loaded;          /* 0.9.27 (Colton): a mod left off because a running mod has it built in - its switch shows OFF and can't be turned */
+            int want = builtIn ? 0 : mod_wanted_on(m->id);
             /* the switch, as on the settings pages */
             float sw = 58 * s, sh = 26 * s, sx0 = rx0 + 6 * s, sx1 = sx0 + sw, sy0 = mid - sh / 2;
             rect(sx0, sy0, sx1, sy0 + sh, want ? C(0x8C6A2C, 1) : C(0x2E261E, 1));
             frame(sx0, sy0, sx1, sy0 + sh, 1, C(want ? COL_ACCENT : COL_GOLD_DIM, 1));
             float kx = want ? sx1 - sh + 3 * s : sx0 + 3 * s;
             rect(kx, sy0 + 3 * s, kx + sh - 6 * s, sy0 + sh - 3 * s, want ? C(0xF5DEA0, 1) : C(0x8A7A62, 1));
-            if (inView && hit(in, sx0, sy0, sx1, sy0 + sh) && in->pressed) {
+            if (builtIn && inView && hit(in, sx0, sy0, sx1, sy0 + sh) && in->pressed) {
+                wchar_t msg[260]; _snwprintf(msg, 259, L"%ls is off: another mod that is on has it built in. Switch that mod off to use this one.", m->name); msg[259] = 0; set_status(msg);
+            } else if (inView && hit(in, sx0, sy0, sx1, sy0 + sh) && in->pressed) {
                 mod_set_wanted(m->id, !want); want = !want;
                 wchar_t msg[200]; _snwprintf(msg, 199, L"%ls will be %ls the next time you start the game.", m->name, want ? L"on" : L"off"); msg[199] = 0;
                 set_status(msg);
@@ -1596,6 +1603,7 @@ static void draw_menu(float W, float H, const Input *in)
             /* state */
             const wchar_t *state; uint32_t sc;
             if (m->loaded) { state = want ? L"Running" : L"Off after restart"; sc = want ? 0x6BBF59 : COL_ACCENT; }
+            else if (m->replacedBy[0]) { static wchar_t rb[MOD_MAX][96]; wchar_t *t = rb[m - g_mods]; { const wchar_t *nm = m->replacedBy; for (int q = 0; q < g_modCount; q++) if (!_wcsicmp(g_mods[q].id, m->replacedBy)) nm = g_mods[q].name; _snwprintf(t, 95, L"Off - built into %ls", nm); t[95] = 0; }   /* 0.9.27: its name, not its file name (Colton's screenshot) */ state = t; sc = COL_TEXT_DIM; }   /* 0.9.26 */
             else if (m->offAtStart) { state = want ? L"On after restart" : L"Off"; sc = want ? COL_ACCENT : COL_TEXT_DIM; }
             else { state = L"Didn't start - see the log"; sc = COL_RED; }
             float stW = text_w(F_SMALL, state);
@@ -2012,7 +2020,7 @@ restore:
 }
 
 /* ---------------------------------------------------------------- the swap hook */
-#define RVA_SWAP_PTR 0x498900u        /* the game's pointer to wglSwapBuffers */
+/* the game's pointer to wglSwapBuffers: "var.Gl.SwapBuffersPtr" in the Address Library (0x498900 on 0.9.5.2) */
 typedef BOOL (WINAPI *SwapFn)(HDC);
 void overlay_mouse_menu_closed(void);
 static SwapFn g_origSwap;
@@ -2036,8 +2044,10 @@ void overlay_poll(HWND gameWnd)
 {
     g_ovWnd = gameWnd;
     if (g_resFailed) return;
-    void *volatile *slot = (void *volatile *)(g_exeBase + RVA_SWAP_PTR);
-    if (g_exeSize < RVA_SWAP_PTR + 8) return;
+    static uint32_t swapRva; static int asked;
+    if (!asked) { asked = 1; swapRva = addr_rva("var.Gl.SwapBuffersPtr"); if (!swapRva) hlog(L"[Menu] The game's swap pointer isn't known in this version: no in-game menu."); }
+    if (!swapRva || g_exeSize < swapRva + 8) return;
+    void *volatile *slot = (void *volatile *)(g_exeBase + swapRva);
     void *cur = *slot;
     if (!cur || cur == (void *)hearth_swap) return;
     /* only take over a pointer that points into a loaded module (OpenGL or a
@@ -2051,6 +2061,7 @@ void overlay_poll(HWND gameWnd)
         wchar_t mod[MAX_PATH] = L"?"; GetModuleFileNameW(owner, mod, MAX_PATH);
         const wchar_t *base = wcsrchr(mod, L'\\');
         hlog(L"[Menu] In-game menu %ls (frames from %ls).", first ? L"ready" : L"re-attached", base ? base + 1 : mod);
+        if (first) { const wchar_t *n = addrlib_notice(); if (n) notify(n, NOTE_BAD); }
     }
 }
 
@@ -2188,6 +2199,16 @@ static int iat_patch(HMODULE mod, const char *dll, const char *fn, void *repl)
     return n;
 }
 
+/* 0.9.25 (Colton: "disable attacking while in the map"): the game also reads the mouse buttons directly (GetAsyncKeyState), so a
+   click on the full map - or anywhere in the menu - still swung your weapon. While the menu or a screen is open the GAME is told
+   the mouse buttons are up (only the game's own import is redirected: mods and Hearth itself still see the real buttons). */
+typedef SHORT (WINAPI *GetAsyncKeyStateFn)(int);
+static GetAsyncKeyStateFn g_realGetAsyncKeyState;
+static SHORT WINAPI hold_GetAsyncKeyState(int vk)
+{
+    if (g_menuOpen && (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2)) return 0;
+    return g_realGetAsyncKeyState(vk);
+}
 void overlay_hold_mouse_setup(void)
 {
     HMODULE u = GetModuleHandleW(L"user32.dll");
@@ -2205,4 +2226,7 @@ void overlay_hold_mouse_setup(void)
         n += iat_patch(mods[i], "user32.dll", "GetCursorPos", (void *)hold_GetCursorPos);
     }
     hlog(L"[Menu] Mouse is freed while the menu is open (%d import(s) redirected).", n);
+    g_realGetAsyncKeyState = (GetAsyncKeyStateFn)(void *)GetProcAddress(u, "GetAsyncKeyState");
+    if (g_realGetAsyncKeyState) { int k = iat_patch((HMODULE)g_exeBase, "user32.dll", "GetAsyncKeyState", (void *)hold_GetAsyncKeyState);
+        hlog(L"[Menu] CHECK %ls: the game's mouse buttons are held up while the menu or a screen (the full map) is open (%d import redirected).", k ? L"ok" : L"FAIL", k); }
 }

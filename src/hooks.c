@@ -275,19 +275,28 @@ const void *hooks_api(void) { return &k_hooksApi; }
 /* The game's camera-related CALL instructions mods may take over (Exanima
    0.9.5.2 x64, offsets from the start of Exanima.exe), what each calls
    originally, and the navigation method slot that goes with them. */
-typedef struct { uint32_t site, target; const wchar_t *name; } CamSite;
-static const CamSite k_camSites[] = {
-    { 0x0C2D14, 0x0ACC60, L"Combat facing" },
-    { 0x0C1EF9, 0x0AA080, L"Movement A" },
-    { 0x0C2068, 0x0BFEA0, L"Movement B" },
-    { 0x16C9D3, 0x163EF0, L"Walk force" },
-    { 0x16D7D2, 0x0193D0, L"Physical forward" },
-    { 0x055F72, 0x055960, L"Head queue recursive" },
-    { 0x055FDE, 0x055960, L"Head queue top-level" },
+/* Where they are comes from the Address Library (by name), so a game update that only moves code
+   doesn't break them; the checks below still make sure each is the code expected. */
+typedef struct { uint32_t site, target; const wchar_t *name; const char *siteName, *targetName; } CamSite;
+static CamSite k_camSites[] = {
+    { 0, 0, L"Combat facing",        "site.Cam.CombatFacing",       "fn.Cam.CombatFacing" },
+    { 0, 0, L"Movement A",           "site.Cam.MovementA",          "fn.Cam.MovementA" },
+    { 0, 0, L"Movement B",           "site.Cam.MovementB",          "fn.Cam.MovementB" },
+    { 0, 0, L"Walk force",           "site.Cam.WalkForce",          "fn.Cam.WalkForce" },
+    { 0, 0, L"Physical forward",     "site.Cam.PhysicalForward",    "fn.Cam.PhysicalForward" },
+    { 0, 0, L"Head queue recursive", "site.Cam.HeadQueueRecursive", "fn.Cam.HeadQueue" },
+    { 0, 0, L"Head queue top-level", "site.Cam.HeadQueueTop",       "fn.Cam.HeadQueue" },
 };
 #define CAM_SITES (int)(sizeof k_camSites / sizeof k_camSites[0])
-#define NAV_SLOT   0x3040A0u
-#define NAV_TARGET 0x094720u
+static uint32_t g_navSlot, g_navTarget;
+#define NAV_SLOT   g_navSlot
+#define NAV_TARGET g_navTarget
+static void cam_addresses(void)                     /* once: from the Address Library */
+{
+    static int done; if (done) return; done = 1;
+    for (int i = 0; i < CAM_SITES; i++) { k_camSites[i].site = addr_rva(k_camSites[i].siteName); k_camSites[i].target = addr_rva(k_camSites[i].targetName); }
+    g_navSlot = addr_rva("slot.TNavCameraControl.Update"); g_navTarget = addr_rva("fn.NavCamera.Update");
+}
 
 static uint8_t *g_trampPage;
 static int g_trampUsed;
@@ -331,12 +340,14 @@ static uint8_t *make_trampoline(uint64_t target)
 
 static const CamSite *cam_site(const uint8_t *site)
 {
+    cam_addresses();
     for (int i = 0; i < CAM_SITES; i++) if (g_exeBase + k_camSites[i].site == site) return &k_camSites[i];
     return NULL;
 }
 
 static int site_is_original(const CamSite *s)
 {
+    if (!s->site || !s->target) return 0;
     uint8_t *p = g_exeBase + s->site;
     return p[0] == 0xE8 && p + 5 + *(int32_t *)(p + 1) == g_exeBase + s->target;
 }
@@ -344,7 +355,8 @@ static int site_is_original(const CamSite *s)
 static int cam_begin(const wchar_t *owner)
 {
     if (!owner || !owner[0]) return HK_ERR_ARGS;
-    if (g_exeSize < NAV_SLOT + 8) return HK_ERR_GAME;
+    cam_addresses();
+    if (!NAV_SLOT || !NAV_TARGET || g_exeSize < NAV_SLOT + 8) { hlog(L"[CameraHooks] %ls: the navigation slot isn't known in this game version.", owner); return HK_ERR_GAME; }
     lock();
     int bad = 0;
     for (int i = 0; i < CAM_SITES; i++) {

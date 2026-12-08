@@ -78,6 +78,8 @@ before you copy a new build in, or the copy fails.
   Depends=OtherMod          optional: Ids of mods that must load first,
                             separated by commas
 
+  Replaces=OtherMod         optional: Ids of mods yours has built in (part 12)
+
 The file name (MyMod.hearth.ini) must match the DLL name (MyMod.dll).
 Mods load in alphabetical order of file name, except that Depends always
 loads the other mod first. If something it depends on is missing, your mod
@@ -313,6 +315,20 @@ Most mods do their work in their own thread, looping with a short Sleep.
 - Never ship your HearthLoader\Config folder: that's your own settings.
 - Sharing your source is up to you. If you build on the Hearth mods' code,
   keep their MIT licence notice with it.
+
+
+12. A MOD THAT CARRIES ANOTHER MOD
+----------------------------------
+If your mod has another mod built into it, two copies must never run together.
+Say so in your manifest:
+
+  Replaces=OtherMod,ThirdMod    Ids of mods yours carries its own copy of
+
+When your mod is on, Hearth doesn't start the mods you list. F10 -> Mods shows
+them switched off with "Off - built into <your mod's name>", and a message on
+screen tells the player which mods were left off and why. Nothing is deleted
+and the player's own on/off choices are not changed: when your mod is switched
+off, the others start again.
 
 
 Questions, bugs or a mod to show off? Find Hearth Loader on ModHold.

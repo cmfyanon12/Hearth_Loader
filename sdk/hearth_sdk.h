@@ -276,10 +276,29 @@ typedef struct {
     int  (*RegisterScreen)(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user); /* > 0 = ok */
 } HearthPanelApiV1;
 
+/* ---- Hearth Address Library (HearthGetAddressApi(1)) - Hearth 0.9.12+ ----------
+ * Game things by name instead of fixed numbers, inspired by Skyrim's Address
+ * Library for SKSE: "fn.FadeTo", "var.FadeObject", "slot.TCharCreation.Draw".
+ * Hearth keeps a table per game version (HearthLoader\AddressLibrary) and, on a
+ * version it doesn't know, finds each name again from its recipe. Get returns
+ * NULL for a name not known in this version (and the log says whether it's a
+ * typo or a real miss): switch off just the feature that needs it.
+ *   Add: bring your own recipe (name, where it is on 0.9.5.2, how to find it):
+ *     "class TCharCreation" | "slot TCharCreation 0x190" |
+ *     "pattern 48 8B 05 ?? ?? ?? ?? @0 [call | rip <dispoff> <len>]"   */
+typedef struct {
+    uint32_t size, version;
+    void *(*Get)(const char *name);
+    int (*Need)(const char *const *names, void **out, int n, const wchar_t *feature);   /* 1 = all found */
+    const wchar_t *(*Version)(void);      /* "EX-<image size>-<code crc>" */
+    int (*Status)(void);                  /* 1 verified table, 2 earlier generated, 3 made now (both unverified) */
+    int (*Add)(const char *name, uint32_t hint, const char *how);
+} HearthAddressApiV1;
+
 /* ---- finding the loader ----------------------------------------------------
  *   HMODULE h = GetModuleHandleW(L"HearthCore.dll");
  *   const HearthSettingsApiV1 *api = ((const HearthSettingsApiV1 *(*)(uint32_t))
  *       GetProcAddress(h, "HearthGetSettingsApi"))(1);
- * Also: HearthGetHooksApi, HearthGetCameraHookHost, HearthGetCallHookApi, HearthGetNotifyApi, HearthGetPanelApi. Each
+ * Also: HearthGetHooksApi, HearthGetCameraHookHost, HearthGetCallHookApi, HearthGetNotifyApi, HearthGetPanelApi, HearthGetAddressApi. Each
  * returns NULL for an unknown version. */
 typedef const void *(*HearthGetApiFn)(uint32_t version);

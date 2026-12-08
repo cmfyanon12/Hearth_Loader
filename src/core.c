@@ -185,6 +185,7 @@ static void scan_pattern(const wchar_t *suffix)
         GetPrivateProfileStringW(L"Mod", L"Version", L"", m->version, 32, m->ini);
         GetPrivateProfileStringW(L"Mod", L"Author", L"", m->author, 64, m->ini);
         GetPrivateProfileStringW(L"Mod", L"Depends", L"", m->depends, 256, m->ini);
+        GetPrivateProfileStringW(L"Mod", L"Replaces", L"", m->replaces, 256, m->ini);
         m->requiredHearth = GetPrivateProfileIntW(L"Mod", L"RequiredHearth", 1, m->ini);
         m->requiredSdk = GetPrivateProfileIntW(L"Mod", L"RequiredSDK", 1, m->ini);
         m->requiredHooks = GetPrivateProfileIntW(L"Mod", L"RequiredHooks", 0, m->ini);
@@ -237,6 +238,14 @@ static void load_mod(ModInfo *m, int depth)
     if (depth > 16) { m->failed = 1; hlog(L"[Hearth] %ls: dependency loop; skipped.", m->id); return; }
     m->failed = 1;                                          /* until it succeeds; also breaks loops */
     if (is_disabled(m->id)) { m->offAtStart = 1; hlog(L"[Hearth] %ls is switched off (HearthLoader.ini, DisabledMods); skipped.", m->id); return; }
+    /* 0.9.26: a mod that another running mod carries inside itself ([Mod] Replaces= in that mod's .hearth.ini) is not started -
+       two copies of the same mod in one game conflict. Mods with a Replaces list are started first (HearthStart). */
+    for (int i = 0; i < g_modCount; i++) { ModInfo *r = &g_mods[i]; if (r == m || !r->loaded || !r->replaces[0]) continue;
+        wchar_t d[256]; wcsncpy(d, r->replaces, 255); d[255] = 0;
+        for (wchar_t *ctx = NULL, *tok = wcstok_s(d, L",; ", &ctx); tok; tok = wcstok_s(NULL, L",; ", &ctx))
+            if (!_wcsicmp(tok, m->id)) { wcsncpy(m->replacedBy, r->id, 63); m->replacedBy[63] = 0;
+                hlog(L"[Hearth] %ls is not started: %ls is on and carries its own copy of it (the two together conflict). Switch %ls off to use the stand-alone %ls.", m->id, r->id, r->id, m->id);
+                return; } }
     if (m->requiredHearth > HEARTH_API_VERSION || m->requiredSdk > 1 || m->requiredHooks > 1 || m->requiredCameraHooks > 1) {
         hlog(L"[Hearth] %ls needs a newer Hearth Loader; skipped.", m->id);
         return;
@@ -269,6 +278,8 @@ static void load_mod(ModInfo *m, int depth)
     m->failed = 0; m->loaded = 1;
 }
 
+/* 0.9.28 (Colton: "can this be instant?"): shown as soon as the game window is there to show it on (was a fixed 15 s) */
+static DWORD WINAPI replaced_note(LPVOID p) { for (int i = 0; i < 600 && !hearth_overlay_ready(); i++) Sleep(100); Sleep(700); hearth_notify((const wchar_t *)p, 0); return 0; }
 /* ---------------------------------------------------------------- start */
 __declspec(dllexport) int HearthStart(const wchar_t *gameDir)
 {
@@ -289,11 +300,22 @@ __declspec(dllexport) int HearthStart(const wchar_t *gameDir)
         g_console = GetStdHandle(STD_OUTPUT_HANDLE);
     }
     hlog(L"[Hearth] Hearth Loader " HEARTH_VERSION L" (open source, MIT). Game: %ls", g_gameDir);
+    addrlib_init();         /* the Address Library: game things by name, before any mod asks */
+    content_init();         /* content packs (HearthLoader\\Content): hooked before the game opens its packages */
     hlog(L"[Hearth] Mods: %ls", g_modsDir);
     hlog(L"[Hearth] Settings: %ls", g_cfgRoot);
     notify_init();          /* Hearth's own page (messages and sounds), before the mods' */
     scan_mods();
+    for (int i = 0; i < g_modCount; i++) if (g_mods[i].replaces[0]) load_mod(&g_mods[i], 0);   /* 0.9.26: the mods that carry others first */
     for (int i = 0; i < g_modCount; i++) load_mod(&g_mods[i], 0);
+    {   /* 0.9.26 (Colton): say on screen which mods were left off because a running mod carries its own copy of them. No restart is
+           needed - they were never started this time. Shown a little later, once the game window is up. */
+        static wchar_t msg[700]; int n = 0; const wchar_t *by = NULL; wchar_t list[400] = L"";
+        for (int i = 0; i < g_modCount; i++) if (g_mods[i].replacedBy[0]) { ModInfo *r = find_mod(g_mods[i].replacedBy); by = r ? r->name : g_mods[i].replacedBy;
+            if (wcslen(list) + wcslen(g_mods[i].name) + 4 < 400) { if (n) wcscat(list, L", "); wcscat(list, g_mods[i].name); } n++; }
+        if (n) { _snwprintf(msg, 699, L"Hearth left %d mod%ls off (%ls): %ls is on and has %ls built in. Switch %ls off to use the stand-alone mod%ls.", n, n == 1 ? L"" : L"s", list, by, n == 1 ? L"it" : L"them", by, n == 1 ? L"" : L"s"); msg[699] = 0;
+            hlog(L"[Hearth] %ls", msg);
+            HANDLE th = CreateThread(NULL, 0, replaced_note, msg, 0, NULL); if (th) CloseHandle(th); } }
     int ok = 0; for (int i = 0; i < g_modCount; i++) ok += g_mods[i].loaded;
     hlog(L"[Hearth] %d of %d mods started. Settings window: %ls.", ok, g_modCount,
          g_settingsVk ? L"see HearthLoader.ini [UI] SettingsKey (F10 by default)" : L"no key set");
@@ -310,6 +332,7 @@ __declspec(dllexport) const void *HearthGetCameraHookHost(uint32_t version) { re
 __declspec(dllexport) const void *HearthGetCallHookApi(uint32_t version) { return version == 1 ? call_hook_api() : NULL; }
 __declspec(dllexport) const void *HearthGetNotifyApi(uint32_t version) { return version == 1 ? notify_api() : NULL; }
 __declspec(dllexport) const void *HearthGetPanelApi(uint32_t version) { return version == 1 ? panel_api() : NULL; }
+__declspec(dllexport) const void *HearthGetAddressApi(uint32_t version) { return version == 1 ? address_api() : NULL; }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {

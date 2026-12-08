@@ -278,7 +278,7 @@ static void show_info(void)
     for (int i = 0; i < g_modCount && n < 7800; i++) {
         const ModInfo *m = &g_mods[i];
         n += _snwprintf(b + n, 8191 - n, L"%ls %ls%ls%ls  -  %ls\r\n", m->name, m->version, m->author[0] ? L"  by " : L"", m->author,
-                        m->loaded ? L"running" : L"not started (see the log)");
+                        m->loaded ? L"running" : m->replacedBy[0] ? L"built into another mod that is on" : L"not started (see the log)");
     }
     if (!g_modCount) n += _snwprintf(b + n, 8191 - n, L"No mods found. Put each mod's .dll and .hearth.ini in the mods folder.\r\n");
     _snwprintf(b + n, 8191 - n, L"\r\nLog files: HearthLoader\\Logs. Loader options: HearthLoader\\HearthLoader.ini.");

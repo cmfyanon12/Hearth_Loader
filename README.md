@@ -19,10 +19,21 @@ Unzip it into your Exanima folder, the one with `Exanima.exe` in it. You should 
 
 - `winmm.dll`
 - `HearthLoader\HearthCore.dll`
+- `HearthLoader\AddressLibrary\` (where everything lives in your game version)
 
 Start the game and hit F10. Menu shows up? You're done. Go get beaten up in a basement.
 
 No menu? Look in `HearthLoader\Logs`, the log usually says why. The longer player guide is in [docs/HearthLoader-README.txt](docs/HearthLoader-README.txt).
+
+## What's new in 0.9.28
+
+**Hearth Address Library.** Inspired by Skyrim's Address Library. Mods don't carry fixed game addresses anymore. They ask Hearth for things by name, and Hearth looks them up in a table for your game version (`AddressLibrary/EX-<image size>-<code checksum>.txt`). When the game updates, only that one table needs redoing, not every mod. `AddressLibrary/recipes.txt` says how each name gets found in the game's code, so a new table can be made from the recipes. If a mod asks for something the table doesn't have, that mod stays off and the log tells you which name, instead of taking your game down with it.
+
+**Content packs.** Folders in `HearthLoader\Content` can add or swap out game content as the game reads it. The game's files are never touched. A pack's `Items.txt` adds new items, each a copy of a game item with its own name and stats (Item Adder can make these for you). Item ids are remembered in `Content\ItemIds.txt`, so saves stay safe, and if you pull a pack out its items stay behind as plain copies so your saves still load.
+
+**Mods that carry other mods.** A mod can list the mods it has built in with `Replaces=` in its `.hearth.ini`. While it's on, Hearth doesn't start those, so you never get two copies fighting. The menu shows them as "Off - built into <mod>" and a message tells you which ones and why. Your own on/off choices aren't touched.
+
+**No more accidental swings.** While the F10 menu or a mod's full-screen view (like a map) is open, the game doesn't see your mouse clicks.
 
 ## Building it yourself
 
@@ -48,16 +59,17 @@ The version number is `HEARTH_VERSION` in `src/core.h`, in case you're wondering
 | `src/` | the loader |
 | `sdk/` | `hearth_sdk.h` and the modding guide |
 | `sdk/example/` | HelloHearth, a tiny example mod |
+| `AddressLibrary/` | the game version table and the recipes that find each name |
 | `docs/` | the player readme that ships in the zips |
 | `build.sh` | builds and packs everything |
 
 ## Making mods
 
-Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It takes you from an empty folder to a working mod using HelloHearth, which exists purely to be copied and messed with. After that, [sdk/hearth_sdk.h](sdk/hearth_sdk.h) has everything else. It's long. Sorry.
+Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It takes you from an empty folder to a working mod using HelloHearth, which exists purely to be copied and messed with. After that, [sdk/hearth_sdk.h](sdk/hearth_sdk.h) has everything else, including the Address Library (`HearthGetAddressApi`). It's long. Sorry. `Replaces=` is in part 12 of the guide.
 
 ## How it works
 
-Exanima loads `winmm.dll` from its own folder without asking any questions, so Hearth brings its own. It passes every call on to the real Windows one, borrows the game's start point for a moment so mods get going before any game code runs, and draws the menu with OpenGL right before each frame hits the screen.
+This is modeled after a pretty common live memory-patching method (common among the vibe-coded loaders), however, I think there's only one of them that can patch itself after a game update, which this does! I think this is a pretty solid method if you want to avoid editing game files, it just had to be done the right way (and which very few do). Exanima loads `winmm.dll` (wow, classic!) from its own folder without asking any questions, so Hearth brings its own. It passes every call on to the real Windows one, borrows the game's start point for a moment so mods get going before any game code runs, and draws the menu with OpenGL right before each frame hits the screen.
 
 Hooks get checked against the game code first. If two mods go for the same spot, the loader breaks it up before it turns into a brawl.
 
@@ -67,7 +79,7 @@ Hearth itself doesn't connect to the Internet. There's no update checker, and it
 
 ## AI disclosure
 
-AI was used to restructure my existing hand-written code so that it would be easier to understand for new modders. AI was used to find bugs throughout the development processes.
+AI was used to restructure my existing hand-written code so that it would be easier to understand for new modders. AI was used to find bugs throughout the development processes. If you plan to vibe-code a branch of this, please know what you're doing before releasing it. I don't want to include a diatribe about malware but it has to be mentioned. 
 
 ## License
 

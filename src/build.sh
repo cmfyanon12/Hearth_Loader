@@ -4,4 +4,4 @@
 set -e
 CF="-O2 -Wall -Wextra -Wno-format -Wno-cast-function-type -shared -static-libgcc -s -I../sdk"
 x86_64-w64-mingw32-gcc $CF -o winmm.dll winmm_proxy.c winmm_stubs.S winmm.def
-x86_64-w64-mingw32-gcc $CF -o HearthCore.dll core.c settings.c hooks.c ui.c overlay.c assets.c keys.c -lcomctl32 -lgdi32 -luser32 -lshell32 -lwinmm
+x86_64-w64-mingw32-gcc $CF -o HearthCore.dll core.c settings.c hooks.c ui.c overlay.c assets.c keys.c addrlib.c content.c -lcomctl32 -lgdi32 -luser32 -lshell32 -lwinmm
