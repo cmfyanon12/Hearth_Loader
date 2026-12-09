@@ -25,6 +25,26 @@ Start the game and hit F10. Menu shows up? You're done. Go get beaten up in a ba
 
 No menu? Look in `HearthLoader\Logs`, the log usually says why. The longer player guide is in [docs/HearthLoader-README.txt](docs/HearthLoader-README.txt).
 
+## My mods for Hearth
+
+Everything I've made for Hearth is on Modhold. They all need Hearth Loader.
+
+- [Delve](https://modholdmods.com/g/exanima/mods/3789/delve-a-roguelite-game-mode): endless floors made fresh every run, harder the deeper you go. Begin a Delve from the title menu. (Early access)
+- [Combat](https://modholdmods.com/g/exanima/mods/2840/hearth-combat): sliders to tune how hard you hit, how much hits hurt you, and how hard others fight.
+- [Controller Support](https://modholdmods.com/g/exanima/mods/2842/controller-support-hearth): play Exanima with a controller, menus and all, with buttons you can change in game.
+- [Durability](https://modholdmods.com/g/exanima/mods/2955/durability-hearth): every fight leaves its mark on your gear. Equipment has durability and wear.
+- [Enemies](https://modholdmods.com/g/exanima/mods/2883/enemies-hearth): control how many enemies you face, how tough they are, and what they're equipped with.
+- [First Person](https://modholdmods.com/g/exanima/mods/2833/hearth-exanima-first-person): play Exanima through your character's own eyes.
+- [Item Adder](https://modholdmods.com/g/exanima/mods/2834/hearth-item-adder): pick any item from an in-game menu and add it straight to your inventory.
+- [Map System](https://modholdmods.com/g/exanima/mods/2832/hearth-map-system): the game's own paper maps as a mini-map and a full map.
+- [Save System](https://modholdmods.com/g/exanima/mods/2838/hearth-save-system): save with a hotkey, auto-save after fights, and keep backups you can restore in game.
+- [Skills and XP](https://modholdmods.com/g/exanima/mods/2839/hearth-skills-and-xp-system): finish perks and set your experience rate, through the game's own perk system.
+- [Survival](https://modholdmods.com/g/exanima/mods/2841/survival-hearth): a health floor you set yourself and slow passive healing once you're out of danger.
+- [Trader](https://modholdmods.com/g/exanima/mods/2953/hearth-trader): adds traders who buy, sell, repair equipment, and heal you.
+- [Wanderers](https://modholdmods.com/g/exanima/mods/2895/wanderers-hearth): other living people in the dungeon, companions who'll come with you and invaders who hunt you.
+
+Or see them all on [my Modhold page](https://modholdmods.com/u/ComfyWizard).
+
 ## What's new in 0.9.28
 
 **Hearth Address Library.** Inspired by Skyrim's Address Library. Mods don't carry fixed game addresses anymore. They ask Hearth for things by name, and Hearth looks them up in a table for your game version (`AddressLibrary/EX-<image size>-<code checksum>.txt`). When the game updates, only that one table needs redoing, not every mod. `AddressLibrary/recipes.txt` says how each name gets found in the game's code, so a new table can be made from the recipes. If a mod asks for something the table doesn't have, that mod stays off and the log tells you which name, instead of taking your game down with it.
