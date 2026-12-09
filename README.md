@@ -93,17 +93,7 @@ This is modeled after a pretty common live memory-patching method (common among 
 
 Hooks get checked against the game code first. If two mods go for the same spot, the loader breaks it up before it turns into a brawl.
 
-## Network disclosure
 
-Hearth itself doesn't connect to the Internet. There's no update checker, and it doesn't send anything anywhere. Mods are separate programs though, so only install mods from people you trust.
-
-## AI disclosure
-
-AI was used to restructure my existing hand-written code so that it would be easier to understand for new modders. AI was used to find bugs throughout the development processes. If you plan to vibe-code a branch of this, please know what you're doing before releasing it. I don't want to include a diatribe about malware but it has to be mentioned. 
-
-## License
-
-MIT, so do what you want with it. If you're able to improve on something though, please contribute. I'd really appreciate it.
 
 
 
@@ -142,3 +132,16 @@ TLDR: - Revisit the disabled compiler warnings:
 
 
 None of these are reasons to consider the loader fundamentally broken, but they're things worth improving before calling the project fully mature. BUT I'd rather document these considerations and address them properly than pretend the implementation is finished just because it currently works.
+
+
+## Network disclosure
+
+Hearth itself doesn't connect to the Internet. There's no update checker, and it doesn't send anything anywhere. Mods are separate programs though, so only install mods from people you trust.
+
+## AI disclosure
+
+AI was used to restructure my existing hand-written code so that it would be easier to understand for new modders. AI was used to find bugs throughout the development processes. If you plan to vibe-code a branch of this, please know what you're doing before releasing it. I don't want to include a diatribe about malware but it has to be mentioned. 
+
+## License
+
+MIT, so do what you want with it. If you're able to improve on something though, please contribute. I'd really appreciate it.
