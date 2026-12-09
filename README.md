@@ -104,3 +104,41 @@ AI was used to restructure my existing hand-written code so that it would be eas
 ## License
 
 MIT, so do what you want with it. If you're able to improve on something though, please contribute. I'd really appreciate it.
+
+
+
+## Hearth Loader – Known Issues & Things to Improve
+
+There are a few areas of Hearth Loader that I'd like to revisit as development continues. Most of these aren't necessarily problems you'll run into during normal use, but they're worth talking about, especially as the loader grows and more mods start relying on it.
+
+
+Memory protection:
+
+In hooks.c, the write_code() function temporarily changes memory permissions so it can modify executable code, then attempts to restore the original permissions afterward. I need to improve how restoration failures are handled. Currently, the operation doesn't adequately verify that the original permissions were successfully restored. If that fails, memory could be left in a different protection state than intended without the failure being properly reported.
+I'd like to tighten this up and make sure these operations fail cleanly rather than silently leaving things in an unexpected state.
+
+
+Thread safety when installing hooks:
+
+The hook manager keeps track of installed hooks, ownership, conflicts, and removal. It also uses a critical section to protect its internal registry. However, protecting the registry does not mean it's safe to modify the actual game instructions while other threads are running. Some of the CALL hooks currently modify instructions using a four-byte memory write. If another thread happens to execute that code during the patch, there's a potential for inconsistent execution. This is something I want to look at more closely, particularly if I expand support for installing and removing hooks while the game is running.
+
+
+Compiler warnings:
+
+I've currently disabled -Wformat and -Wcast-function-type in the build configuration. There are reasons these warnings can become noisy in a project that deals with Windows APIs, DLL exports, and function pointers, but disabling them entirely isn't ideal. I'd prefer to go through the existing code, fix anything legitimate that they're warning about, and only suppress individual cases where there's a good reason to do so.
+
+
+Hook cleanup and mod compatibility:
+
+One of the reasons I built a centralized hook manager was to avoid having every mod independently manage its own patches and potentially interfere with other mods. That solves part of the problem, but there's still more to consider when hooks are installed, replaced, or removed while the game is running.
+Specifically, removing a hook from the registry does not automatically mean no other thread is currently executing the affected code.
+I'd like to make the lifecycle of hooks more robust so that installing and removing them is a routine, especially when multiple mods are involved.
+
+
+TLDR: - Revisit the disabled compiler warnings:
+- Make memory protection changes more reliable and properly handle failures.
+- Make hook installation and removal safer during runtime.
+- Improve thread safety around executable memory patching.
+
+
+None of these are reasons to consider the loader fundamentally broken, but they're things worth improving before calling the project fully mature. BUT I'd rather document these considerations and address them properly than pretend the implementation is finished just because it currently works.
