@@ -81,6 +81,7 @@ GLF(void, glViewport, (GLint, GLint, GLsizei, GLsizei)) GLF(void, glScissor, (GL
 GLF(void, glColorMask, (GLboolean, GLboolean, GLboolean, GLboolean))
 GLF(void, glGenTextures, (GLsizei, GLuint *)) GLF(void, glBindTexture, (GLenum, GLuint))
 GLF(void, glTexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *))
+GLF(void, glTexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *))
 GLF(void, glTexParameteri, (GLenum, GLenum, GLint)) GLF(void, glPixelStorei, (GLenum, GLint))
 GLF(void, glDrawArrays, (GLenum, GLint, GLsizei)) GLF(void, glDeleteTextures, (GLsizei, const GLuint *))
 GLF(void, glBlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum)) GLF(void, glBlendEquationSeparate, (GLenum, GLenum))
@@ -106,7 +107,7 @@ static int load_gl(void)
         if (!f || f == (void *)1 || f == (void *)2 || f == (void *)3 || f == (void *)-1) f = (void *)GetProcAddress(gl, #name); \
         p_##name = (PFN_##name)f; } while (0)
     LOAD(glEnable); LOAD(glDisable); LOAD(glIsEnabled); LOAD(glGetIntegerv); LOAD(glGetBooleanv); LOAD(glViewport); LOAD(glScissor);
-    LOAD(glColorMask); LOAD(glGenTextures); LOAD(glBindTexture); LOAD(glTexImage2D); LOAD(glTexParameteri); LOAD(glPixelStorei);
+    LOAD(glColorMask); LOAD(glGenTextures); LOAD(glBindTexture); LOAD(glTexImage2D); LOAD(glTexSubImage2D); LOAD(glTexParameteri); LOAD(glPixelStorei);
     LOAD(glDrawArrays); LOAD(glDeleteTextures); LOAD(glBlendFuncSeparate); LOAD(glBlendEquationSeparate);
     LOAD(glCreateShader); LOAD(glShaderSource); LOAD(glCompileShader); LOAD(glGetShaderiv); LOAD(glCreateProgram); LOAD(glAttachShader);
     LOAD(glLinkProgram); LOAD(glGetProgramiv); LOAD(glUseProgram); LOAD(glBindAttribLocation); LOAD(glBindFragDataLocation);
@@ -144,7 +145,8 @@ static int key_pop(LONG *k)
 
 /* mod panels (HearthGetPanelApi) */
 #define PANEL_MAX 16
-typedef struct { int used; wchar_t id[48], title[64], owner[64]; HearthPanelDrawFn draw; void *user; int scroll; float vscroll, contentH; int screen; } Panel;
+typedef struct { int used; wchar_t id[48], title[64], owner[64]; HearthPanelDrawFn draw; void *user; int scroll; float vscroll, contentH; int screen;
+                 int styled; HearthScreenStyle st; } Panel;   /* 0.9.29: a screen with a look of its own (RegisterScreenEx) */
 static Panel g_panels[PANEL_MAX];
 static SRWLOCK g_panelLock = SRWLOCK_INIT;
 static wchar_t g_openPanel[48];             /* Open(id) asks for this tab */
@@ -170,6 +172,7 @@ static int g_navZone;                  /* 0 = the tab list, 1 = the tab's conten
 static int g_navItem;                  /* the highlighted item in the content */
 static int g_navListEdit;              /* in a list: up/down move its selection */
 static int g_inScreen;                 /* drawing a full-screen panel: no highlight there */
+static int g_clearCanvas;              /* 0.9.29: drawing a HEARTH_SCREEN_CLEAR_CANVAS screen - its canvases have no background or frame */
 static float g_navMx = -1, g_navMy = -1;
 __declspec(dllexport) int HearthMenuNav(int action)
 {
@@ -186,13 +189,20 @@ static int g_overlayActive;          /* swap hook working: menu is drawn in game
 typedef struct { float x, y, u, v, r, g, b, a; } Vtx;
 #define VMAX 60000
 static Vtx g_v[VMAX];
+static float g_alphaMul = 1.0f;        /* 0.9.29: every colour's alpha is multiplied by this (a screen fading in) */
+static Vtx g_snapV[VMAX]; static int g_snapVn, g_snapSegN; static float g_snapFade;   /* 0.9.29: the last frame of a fading screen, to fade out */
+static ULONGLONG g_screenOpenT, g_fadeOutT0, g_fadeOutMs;
 static int g_vn;
 /* draw ranges: the batch switches texture where a canvas picture sits */
 #define SEG_MAX 16
 typedef struct { int start; GLuint tex; int mode; } Seg;
-static Seg g_seg[SEG_MAX]; static int g_segN;
+static Seg g_seg[SEG_MAX]; static int g_segN; static Seg g_snapSeg[SEG_MAX];
 #define CANVAS_MAX 4
 static GLuint g_canvasTex[CANVAS_MAX]; static int g_canvasN;
+/* what each canvas texture last held, so an unchanged picture isn't sent to the graphics card again (0.9.30) */
+typedef struct { const void *panel; const uint32_t *px; int w, h; uint32_t serial; } CanvasLast;
+static CanvasLast g_canvasLast[CANVAS_MAX];
+static int g_cvSkipLogged, g_cvSubLogged;
 static GLuint g_prog, g_vao, g_vbo, g_tex;
 static GLint g_uScreen, g_uTex, g_uMode;
 static HGLRC g_ctx;
@@ -434,6 +444,7 @@ static void quad_uv(float x0, float y0, float x1, float y1, float u0, float v0, 
     if (y0 < g_clipY0) { v0 += (v1 - v0) * (g_clipY0 - y0) / (y1 - y0); y0 = g_clipY0; }
     if (y1 > g_clipY1) { v1 -= (v1 - v0) * (y1 - g_clipY1) / (y1 - y0); y1 = g_clipY1; }
     if (g_vn + 6 > VMAX) return;
+    c.a *= g_alphaMul;
     Vtx a = { x0, y0, u0, v0, c.r, c.g, c.b, c.a }, b = { x1, y0, u1, v0, c.r, c.g, c.b, c.a };
     Vtx d = { x0, y1, u0, v1, c.r, c.g, c.b, c.a }, e = { x1, y1, u1, v1, c.r, c.g, c.b, c.a };
     g_v[g_vn++] = a; g_v[g_vn++] = b; g_v[g_vn++] = d;
@@ -448,6 +459,7 @@ static void frame(float x0, float y0, float x1, float y1, float t, Col c)
 static void tri(float ax, float ay, float bx, float by, float cx, float cy, Col c)
 {
     if (g_vn + 3 > VMAX) return;
+    c.a *= g_alphaMul;
     Vtx a = { ax, ay, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a }, b = { bx, by, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a }, d = { cx, cy, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a };
     g_v[g_vn++] = a; g_v[g_vn++] = b; g_v[g_vn++] = d;
 }
@@ -931,10 +943,14 @@ static int ui_canvas_fn(HearthUiCtx *c, const uint32_t *px, int pw, int ph, int 
     c->rowY = y; c->rowH = h; c->lineX = c->x1; c->sameLine = 0; c->y = y + h + 8 * s;
     const Input *in = c->in;
     int me = c->nCanvas++;
-    rect(x, y, x + w, y + h, C(0x0F0B08, 1));
+    if (!g_clearCanvas) rect(x, y, x + w, y + h, C(0x0F0B08, 1));   /* 0.9.29: a HEARTH_SCREEN_CLEAR_CANVAS screen - none */
     if (px && pw > 0 && ph > 0 && pw <= 4096 && ph <= 4096 && g_canvasN < CANVAS_MAX && g_segN + 2 <= SEG_MAX) {
-        GLuint *t = &g_canvasTex[g_canvasN++];
+        int slot = g_canvasN++;
+        GLuint *t = &g_canvasTex[slot];
+        CanvasLast *last = &g_canvasLast[slot];
+        uint32_t serial = (io && io->size >= sizeof(HearthCanvasIo)) ? io->serial : 0;
         if (!*t) {
+            memset(last, 0, sizeof *last);
             p_glGenTextures(1, t);
             p_glBindTexture(GL_TEXTURE_2D, *t);
             p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -943,14 +959,24 @@ static int ui_canvas_fn(HearthUiCtx *c, const uint32_t *px, int pw, int ph, int 
             p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
         p_glBindTexture(GL_TEXTURE_2D, *t);
-        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        p_glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pw, ph, 0, GL_BGRA, GL_UNSIGNED_BYTE, px);
+        int sameSize = last->w == pw && last->h == ph;
+        int unchanged = serial && sameSize && last->serial == serial && last->px == px && last->panel == c->panel;
+        if (!unchanged) {
+            p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            p_glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            if (sameSize && p_glTexSubImage2D) {
+                p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw, ph, GL_BGRA, GL_UNSIGNED_BYTE, px);
+                if (!g_cvSubLogged) { g_cvSubLogged = 1; hlog(L"[Menu] Canvas self-check: same-size pictures are updated in place."); }
+            } else {
+                p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pw, ph, 0, GL_BGRA, GL_UNSIGNED_BYTE, px);
+            }
+            last->panel = c->panel; last->px = px; last->w = pw; last->h = ph; last->serial = serial;
+        } else if (!g_cvSkipLogged) { g_cvSkipLogged = 1; hlog(L"[Menu] Canvas self-check: unchanged picture skipped (a mod uses the 0.9.30 serial)."); }
         g_seg[g_segN].start = g_vn; g_seg[g_segN].tex = *t; g_seg[g_segN].mode = 1; g_segN++;
         quad_uv(x + 1, y + 1, x + w - 1, y + h - 1, 0, 0, 1, 1, C(0xFFFFFF, 1));
         g_seg[g_segN].start = g_vn; g_seg[g_segN].tex = g_tex; g_seg[g_segN].mode = 0; g_segN++;
     }
-    frame(x, y, x + w, y + h, 1, C(COL_GOLD_DIM, 0.9f));
+    if (!g_clearCanvas) frame(x, y, x + w, y + h, 1, C(COL_GOLD_DIM, 0.9f));
     int over = hit(in, x + 1, y + 1, x + w - 1, y + h - 1);
     int mine = g_cvDragPanel == c->panel && g_cvDragN == me;
     if (mine && !in->down) { g_cvDragPanel = NULL; g_cvDragN = -1; mine = 0; }
@@ -958,7 +984,7 @@ static int ui_canvas_fn(HearthUiCtx *c, const uint32_t *px, int pw, int ph, int 
     if (in->pressed && over) { g_cvDragPanel = c->panel; g_cvDragN = me; g_cvLastX = in->mx; g_cvLastY = in->my; }
     else if (mine && in->down) { ddx = in->mx - g_cvLastX; ddy = in->my - g_cvLastY; g_cvLastX = in->mx; g_cvLastY = in->my; }
     if (over && in->wheel) c->wheelUsed = 1;
-    if (io && io->size >= sizeof(HearthCanvasIo)) {
+    if (io && io->size >= HEARTH_CANVAS_IO_V1_SIZE) {   /* 0.9.30: older mods pass the smaller pre-0.9.30 size */
         io->width = (int)(w - 2); io->height = (int)(h - 2);
         io->mouseX = in->mx - x - 1; io->mouseY = in->my - y - 1;
         io->hover = over;
@@ -976,7 +1002,7 @@ static const HearthUiV1 k_ui = { sizeof(HearthUiV1), 3, ui_text_fn, ui_button_fn
                                  ui_sameline_fn, ui_space_fn, ui_help_fn, ui_slider_fn, ui_canvas_fn };
 
 /* ---- panel API (registration from mods, any thread) ---- */
-static int panel_register_impl(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user, int screen)
+static int panel_register_impl(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user, int screen, const HearthScreenStyle *style)
 {
     if (!id || !id[0] || !draw) return -1;
     AcquireSRWLockExclusive(&g_panelLock);
@@ -992,14 +1018,26 @@ static int panel_register_impl(const wchar_t *id, const wchar_t *title, HearthPa
     const wchar_t *owner = settings_loading_mod();
     if (owner) wcsncpy(p->owner, owner, 63);
     p->draw = draw; p->user = user; p->screen = screen; p->used = 1;
+    if (screen && style && style->size >= sizeof(uint32_t) + 4 * sizeof(float)) {   /* 0.9.29: what the mod gave (older, shorter styles: the rest 0) */
+        size_t n = style->size < sizeof(HearthScreenStyle) ? style->size : sizeof(HearthScreenStyle);
+        memcpy(&p->st, style, n); p->st.size = sizeof(HearthScreenStyle); p->styled = 1; }
     ReleaseSRWLockExclusive(&g_panelLock);
     hlog(screen ? L"[Menu] Screen \"%ls\" added (opened by its mod)." : L"[Menu] Panel \"%ls\" added to the menu.", p->title);
     return slot + 1;
 }
 static int panel_register(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user)
-{ return panel_register_impl(id, title, draw, user, 0); }
+{ return panel_register_impl(id, title, draw, user, 0, NULL); }
 static int screen_register(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user)
-{ return panel_register_impl(id, title, draw, user, 1); }
+{ return panel_register_impl(id, title, draw, user, 1, NULL); }
+static int screen_register_ex(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user, const HearthScreenStyle *style)   /* 0.9.29 */
+{
+    int r = panel_register_impl(id, title, draw, user, 1, style);
+    if (r > 0 && style) { const HearthScreenStyle *s2 = &g_panels[r - 1].st;
+        hlog(L"[Menu] Screen \"%ls\": its own look - %.0f%% x %.0f%% of the window, background %.2f, game behind darkened %.2f, fades over %.2f s%ls%ls.", title && title[0] ? title : id,
+             (s2->width > 0 ? s2->width : 1) * 100, (s2->height > 0 ? s2->height : 1) * 100, s2->backAlpha, s2->dimAlpha, s2->fadeSeconds,
+             s2->flags & HEARTH_SCREEN_CLEAR_CANVAS ? L", see-through pictures" : L"", s2->flags & HEARTH_SCREEN_NO_TITLE ? L", no title line" : L""); }
+    return r;
+}
 static int panel_open(const wchar_t *id)
 {
     if (!id || !overlay_active()) return 0;
@@ -1014,7 +1052,7 @@ static int panel_is_open(const wchar_t *id)
     return id && g_menuOpen && i >= 0 && i < PANEL_MAX && g_panels[i].used && !_wcsicmp(g_panels[i].id, id);
 }
 static void panel_close(void) { InterlockedExchange(&g_menuOpen, 0); }
-static const HearthPanelApiV1 k_panelApi = { sizeof(HearthPanelApiV1), 2, panel_register, panel_open, panel_is_open, panel_close, screen_register };
+static const HearthPanelApiV1 k_panelApi = { sizeof(HearthPanelApiV1), 3, panel_register, panel_open, panel_is_open, panel_close, screen_register, screen_register_ex };
 const void *panel_api(void) { return &k_panelApi; }
 
 /* A scrolling area: wheel + a scrollbar that only appears when the content
@@ -1413,21 +1451,32 @@ static void draw_screen(float W, float H, const Input *in)
     LONG i = g_screen;
     if (i < 0 || i >= PANEL_MAX || !g_panels[i].used) { InterlockedExchange(&g_menuOpen, 0); return; }
     Panel *pn = &g_panels[i];
-    rect(0, 0, W, H, C(0x000000, 0.55f));
+    const HearthScreenStyle *st = pn->styled ? &pn->st : NULL;     /* 0.9.29: RegisterScreenEx - a look of its own */
+    float dim = st && st->dimAlpha != 0 ? fminf(fmaxf(st->dimAlpha, 0), 1) : 0.55f, back = st && st->backAlpha != 0 ? fminf(fmaxf(st->backAlpha, 0), 1) : 0.97f;
+    int noTitle = st && (st->flags & HEARTH_SCREEN_NO_TITLE);
+    if (dim > 0) rect(0, 0, W, H, C(0x000000, dim));
     float m = fmaxf(12 * s, 2), px = m, py = m, pw = W - 2 * m, ph = H - 2 * m, pad = 16 * s;
-    rect(px, py, px + pw, py + ph, C(COL_PANEL, 0.97f));
+    if (st) { float fw = st->width > 0 ? fminf(fmaxf(st->width, 0.2f), 1) : 1, fh = st->height > 0 ? fminf(fmaxf(st->height, 0.2f), 1) : 1;
+              pw = (W - 2 * m) * fw; ph = (H - 2 * m) * fh; px = (W - pw) * 0.5f; py = (H - ph) * 0.5f; }
+    if (back > 0) rect(px, py, px + pw, py + ph, C(st && st->backColor ? st->backColor : COL_PANEL, back));
     frame(px, py, px + pw, py + ph, fmaxf(2, 2 * s), C(COL_GOLD, 1));
     frame(px + 6 * s, py + 6 * s, px + pw - 6 * s, py + ph - 6 * s, 1, C(COL_GOLD_DIM, 0.8f));
     float hy = py + pad, cs = 30 * s;
-    text(F_TITLE, px + pad, hy, pn->title, C(COL_TEXT, 1));
     int closed = 0;
-    close_cross(in, px + pw - pad, hy, cs, &closed);
-    if (closed) { InterlockedExchange(&g_menuOpen, 0); return; }
-    float top = hy + fmaxf(g_fonts[F_TITLE].lineH, cs) + 10 * s;
-    rect(px + pad, top - 5 * s, px + pw - pad, top - 4 * s, C(COL_GOLD_DIM, 1));
-    g_inScreen = 1;
-    panel_body(pn, i, in, px + pad, top + 4 * s, px + pw - pad, py + ph - pad, 0, NULL);
-    g_inScreen = 0;
+    if (!noTitle) {
+        text(F_TITLE, px + pad, hy, pn->title, C(COL_TEXT, 1));
+        close_cross(in, px + pw - pad, hy, cs, &closed);
+        if (closed) { InterlockedExchange(&g_menuOpen, 0); return; }
+    }
+    float top = noTitle ? py + pad : hy + fmaxf(g_fonts[F_TITLE].lineH, cs) + 10 * s;
+    if (!noTitle) rect(px + pad, top - 5 * s, px + pw - pad, top - 4 * s, C(COL_GOLD_DIM, 1));
+    g_inScreen = 1; g_clearCanvas = st && (st->flags & HEARTH_SCREEN_CLEAR_CANVAS);
+    panel_body(pn, i, in, px + pad, noTitle ? top : top + 4 * s, px + pw - pad, py + ph - pad, 0, NULL);
+    g_inScreen = 0; g_clearCanvas = 0;
+    if (noTitle) {                                                  /* the cross over the content, top right */
+        close_cross(in, px + pw - pad, hy, cs, &closed);
+        if (closed) { InterlockedExchange(&g_menuOpen, 0); return; }
+    }
 }
 
 /* This frame's navigation presses; the tab list's share is handled here. */
@@ -1887,7 +1936,8 @@ static void render_frame(HDC dc, int menu)
     static HGLRC (WINAPI *getCtx)(void);
     if (!getCtx) { HMODULE gl = GetModuleHandleW(L"opengl32.dll"); if (gl) getCtx = (HGLRC (WINAPI *)(void))(void *)GetProcAddress(gl, "wglGetCurrentContext"); }
     HGLRC ctx = getCtx ? getCtx() : NULL;
-    if (ctx != g_ctx) { g_ctx = ctx; g_resOk = 0; g_tex = 0; g_bakedScale = 0; }
+    if (ctx != g_ctx) { g_ctx = ctx; g_resOk = 0; g_tex = 0; g_bakedScale = 0;
+        memset(g_canvasTex, 0, sizeof g_canvasTex); memset(g_canvasLast, 0, sizeof g_canvasLast); }   /* 0.9.30: new context - canvas pictures re-sent */
     if (g_resFailed) return;
     if (!p_glGetIntegerv && !load_gl()) { g_resFailed = 1; g_overlayActive = 0; hlog(L"[Menu] OpenGL functions unavailable; using the plain settings window instead."); return; }
     float s = H / 1080.0f; if (s < 0.7f) s = 0.7f; if (s > 2.2f) s = 2.2f;
@@ -1959,7 +2009,7 @@ static void render_frame(HDC dc, int menu)
         InterlockedExchange(&g_screen, -1);
         if (g_openPanel[0]) {           /* a full-screen panel opens on its own, without the menu */
             for (int i = 0; i < PANEL_MAX; i++)
-                if (g_panels[i].used && g_panels[i].screen && !_wcsicmp(g_panels[i].id, g_openPanel)) InterlockedExchange(&g_screen, i);
+                if (g_panels[i].used && g_panels[i].screen && !_wcsicmp(g_panels[i].id, g_openPanel)) { InterlockedExchange(&g_screen, i); g_screenOpenT = GetTickCount64(); }
         }
         if (g_openPanel[0]) {
             for (int i = 0; i < g_tabN; i++)
@@ -1976,7 +2026,27 @@ static void render_frame(HDC dc, int menu)
 draw:
     g_vn = 0; g_segN = 0; g_canvasN = 0;
     if (!resOk) goto restore;
-    if (menu) { if (g_screen >= 0) draw_screen(W, H, &in); else draw_menu(W, H, &in); }
+    if (menu) {
+        g_fadeOutMs = 0;                                            /* 0.9.29: (re)opened - no fade out */
+        if (g_screen >= 0) {
+            LONG si = g_screen; const Panel *sp = si >= 0 && si < PANEL_MAX ? &g_panels[si] : NULL;
+            float fs = sp && sp->styled ? sp->st.fadeSeconds : 0;
+            if (fs > 0.01f && fs < 5) {                             /* 0.9.29: a screen that fades - in from when it opened; its frame kept for the fade out */
+                float f = (float)(GetTickCount64() - g_screenOpenT) / (fs * 1000.0f); if (f > 1) f = 1; if (f < 0) f = 0;
+                g_alphaMul = f * f * (3 - 2 * f);
+            }
+            draw_screen(W, H, &in);
+            g_alphaMul = 1.0f;
+            if (fs > 0.01f && fs < 5) { memcpy(g_snapV, g_v, (size_t)g_vn * sizeof(Vtx)); g_snapVn = g_vn; memcpy(g_snapSeg, g_seg, sizeof g_seg); g_snapSegN = g_segN; g_snapFade = fs; }
+            else g_snapVn = 0;
+        } else { g_snapVn = 0; draw_menu(W, H, &in); }
+    } else if (g_fadeOutMs && g_snapVn > 0) {                       /* 0.9.29: the screen just closed - its last frame, fading out */
+        ULONGLONG e = GetTickCount64() - g_fadeOutT0;
+        if (e >= g_fadeOutMs) { g_fadeOutMs = 0; g_snapVn = 0; }
+        else { float f = 1.0f - (float)e / (float)g_fadeOutMs; f = f * f * (3 - 2 * f);
+            memcpy(g_v, g_snapV, (size_t)g_snapVn * sizeof(Vtx)); g_vn = g_snapVn; memcpy(g_seg, g_snapSeg, sizeof g_seg); g_segN = g_snapSegN;
+            for (int i = 0; i < g_vn; i++) g_v[i].a *= f; }
+    }
     draw_toasts(W, H);
     if (menu) draw_cursor(in.mx, in.my);
     p_glUseProgram(g_prog);
@@ -2027,9 +2097,10 @@ static SwapFn g_origSwap;
 
 static BOOL WINAPI hearth_swap(HDC dc)
 {
+    if (!g_menuOpen && g_wasOpen && g_snapVn > 0 && g_snapFade > 0.01f) { g_fadeOutT0 = GetTickCount64(); g_fadeOutMs = (ULONGLONG)(g_snapFade * 1000.0f); }   /* 0.9.29: a fading screen closed */
     if (g_menuOpen) render_frame(dc, 1);
     else {
-        if (toasts_active()) render_frame(dc, 0);
+        if (toasts_active() || g_fadeOutMs) render_frame(dc, 0);
     }
     if (!g_menuOpen && g_wasOpen) {
         g_wasOpen = 0; InterlockedExchange(&g_shownPanel, -1); InterlockedExchange(&g_screen, -1); overlay_mouse_menu_closed(); InterlockedExchange(&g_textTyping, 0);

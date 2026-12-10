@@ -45,15 +45,23 @@ Everything I've made for Hearth is on Modhold. They all need Hearth Loader.
 
 Or see them all on [my Modhold page](https://modholdmods.com/u/ComfyWizard).
 
-## What's new in 0.9.28
+## What's new
 
-**Hearth Address Library.** Inspired by Skyrim's Address Library. Mods don't carry fixed game addresses anymore. They ask Hearth for things by name, and Hearth looks them up in a table for your game version (`AddressLibrary/EX-<image size>-<code checksum>.txt`). When the game updates, only that one table needs redoing, not every mod. `AddressLibrary/recipes.txt` says how each name gets found in the game's code, so a new table can be made from the recipes. If a mod asks for something the table doesn't have, that mod stays off and the log tells you which name, instead of taking your game down with it.
+### 0.9.30
 
-**Content packs.** Folders in `HearthLoader\Content` can add or swap out game content as the game reads it. The game's files are never touched. A pack's `Items.txt` adds new items, each a copy of a game item with its own name and stats (Item Adder can make these for you). Item ids are remembered in `Content\ItemIds.txt`, so saves stay safe, and if you pull a pack out its items stay behind as plain copies so your saves still load.
+- **Smoother big screens.** Hearth used to send a mod's whole picture to your graphics card every single frame, even when nothing on it had changed. Now it only does that when something actually changed, so things like Map System's full map run a lot smoother. If your full map felt sluggish, this one's for you.
+- For modders: the canvas has a new optional serial number you can bump whenever your picture changes. It's in `sdk/hearth_sdk.h` and the guide. Don't use it and nothing changes for you.
 
-**Mods that carry other mods.** A mod can list the mods it has built in with `Replaces=` in its `.hearth.ini`. While it's on, Hearth doesn't start those, so you never get two copies fighting. The menu shows them as "Off - built into <mod>" and a message tells you which ones and why. Your own on/off choices aren't touched.
+### 0.9.29
 
-**No more accidental swings.** While the F10 menu or a mod's full-screen view (like a map) is open, the game doesn't see your mouse clicks.
+- **Mod screens can have their own look.** They don't have to take over the whole game anymore. A mod can make its screen smaller, let you see the game through it, fade it in and out, or drop the title bar. The Delve's prayer screen is the first one to use it.
+
+### 0.9.28
+
+- **The Hearth Address Library.** Borrowed the idea from Skyrim. Mods ask Hearth for things in the game by name instead of carrying hard-coded addresses, so when Exanima updates I fix one table instead of every single mod. If a mod asks for something that isn't in the table, it sits that one out and the log tells you why, instead of taking your game down with it.
+- **Content packs.** Folders in `HearthLoader\Content` can add new items (or swap out game content) without touching any of the game's files. Item Adder can make these for you. Take a pack out later and your saves still load.
+- **Mods that carry other mods.** If a mod has another one built in (the Delve does), Hearth won't start a second copy of it. F10 -> Mods shows which ones and why, and your own on/off choices are left alone.
+- **No more accidental swings.** Clicking around in the F10 menu or a mod's full screen (like a map) doesn't reach the game anymore.
 
 ## Building it yourself
 

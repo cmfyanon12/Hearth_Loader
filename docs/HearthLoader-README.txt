@@ -1,4 +1,4 @@
-HEARTH LOADER 0.9.28
+HEARTH LOADER 0.9.30
 by ColtonDev. Open source, MIT license.
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
@@ -146,6 +146,32 @@ SOURCE
 The full source is on Codeberg and GitHub (links above), and in
 HearthLoader\Source in the SDK download. Build it with MinGW-w64 (see
 build.sh).
+
+CHANGES
+0.9.30
+- Smoother big screens. Hearth used to send a mod's whole picture to your
+  graphics card every single frame, even when nothing on it had changed. Now
+  it only does that when something actually changed, so things like Map
+  System's full map run a lot smoother. (Modders: see the canvas's new serial
+  number in SDK\hearth_sdk.h. Don't use it and nothing changes for you.)
+
+0.9.29
+- Mod screens can have their own look. They don't have to cover the whole
+  game anymore: a mod can make its screen smaller, let you see the game
+  through it, fade it in and out, or drop the title bar. The Delve's prayer
+  screen is the first one to use it.
+
+0.9.28
+- The Hearth Address Library. Mods ask Hearth for things in the game by name
+  instead of carrying fixed addresses, so after a game update I fix one table
+  instead of every mod. If a mod asks for something that isn't there, it sits
+  that one out and the log says why, instead of crashing your game.
+- Content packs. Folders in HearthLoader\Content can add new items (or swap
+  out game content) without touching any of the game's files.
+- Mods that carry other mods. If a mod has another one built in, Hearth won't
+  start a second copy of it.
+- No more accidental swings: clicking around in the F10 menu or a mod's full
+  screen (like a map) doesn't reach the game anymore.
 
 LICENSE
 MIT, so do what you want with it. If you're able to improve on something

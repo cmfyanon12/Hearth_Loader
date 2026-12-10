@@ -201,6 +201,18 @@ Controls go top to bottom. See draw_tab in HelloHearth.c.
 A full-screen view (like Map System's full map): RegisterScreen instead,
 then Open(id) when you want it shown. Esc closes it.
 
+It doesn't have to cover the whole game (Hearth 0.9.29 and later):
+RegisterScreenEx takes a HearthScreenStyle - how much of the window it uses,
+how see-through it is, how dark the game behind it gets, a fade in and out,
+and no title line if you'd rather not have one. Check the panel API's size
+first, older Hearths don't have it. The Delve's prayer screen is made this way.
+
+Drawing a big picture every frame, like a map? Give your Canvas a serial
+number (Hearth 0.9.30 and later): set io.serial to something that changes
+whenever your picture changes. While it stays the same, Hearth doesn't send
+the picture to the graphics card again, which makes big pictures a lot
+cheaper. Leave it at 0 and everything works as before.
+
 Draw functions run on the game's drawing thread, every frame. Keep them fast:
 no saving files or long work in there. Hand that to your own thread.
 

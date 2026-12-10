@@ -15,7 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEARTH_VERSION L"0.9.28"
+#define HEARTH_VERSION L"0.9.30"
 
 /* ---- logging (core.c) ---- */
 void hlog(const wchar_t *fmt, ...);

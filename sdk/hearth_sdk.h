@@ -260,9 +260,30 @@ typedef struct HearthCanvasIo {
     int down, pressed, released; /* left button: held / went down over the area / let go */
     int rightPressed;            /* right button went down over the area */
     float dragX, dragY;          /* mouse movement this frame while dragging with the left button */
+    /* Added in Hearth 0.9.30 (optional). Set it to a number that changes whenever your picture changes, and keep it the same
+       while the picture stays the same; Hearth then skips sending the picture to the graphics card on frames where nothing
+       changed. Leave it at 0 to have the picture sent every frame, as before. Older loaders ignore it. */
+    uint32_t serial;
 } HearthCanvasIo;
+/* the size of HearthCanvasIo before 0.9.30; mods built against an older SDK pass this size */
+#define HEARTH_CANVAS_IO_V1_SIZE ((uint32_t)(sizeof(uint32_t) + 2 * sizeof(int) + 2 * sizeof(float) + 6 * sizeof(int) + 2 * sizeof(float)))
 
 typedef void (*HearthPanelDrawFn)(void *user, const HearthUiV1 *ui, HearthUiCtx *ctx);
+
+/* Hearth 0.9.29+: how a screen made with RegisterScreenEx looks (any field 0 = as a plain screen). */
+enum { HEARTH_SCREEN_CLEAR_CANVAS = 1,   /* its canvases draw no background or frame of their own: the see-through
+                                            parts of a picture show the screen (and the game) behind */
+       HEARTH_SCREEN_NO_TITLE = 2 };     /* no title line; the close cross stays, top right, over the content */
+typedef struct HearthScreenStyle {
+    uint32_t size;               /* set to sizeof(HearthScreenStyle) */
+    float width, height;         /* share of the game window, 0.2 - 1, centred (0 = the whole window) */
+    float backAlpha;             /* the screen's own background: 0 = none ... 1 = solid (plain: 0.97) */
+    float dimAlpha;              /* how dark the game behind is made: 0 = not at all ... 1 = black (plain: 0.55);
+                                    a negative number = 0 (0 itself means "as plain") */
+    uint32_t backColor;          /* 0xRRGGBB for that background (0 = the menu's own) */
+    uint32_t flags;              /* HEARTH_SCREEN_... */
+    float fadeSeconds;           /* fades in when it opens and out when it closes, over this long (0 = at once) */
+} HearthScreenStyle;
 
 typedef struct {
     uint32_t size, version;
@@ -274,6 +295,9 @@ typedef struct {
        It isn't listed in the F10 menu: Open(id) shows it filling the window, with
        its title and a close button; Esc or Close() closes it. Drawn like a panel. */
     int  (*RegisterScreen)(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user); /* > 0 = ok */
+    /* version 3 (Hearth 0.9.29+; check api->size): a screen with a look of its own - smaller than the
+       window, see-through (see HearthScreenStyle). style NULL = as RegisterScreen. */
+    int  (*RegisterScreenEx)(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user, const HearthScreenStyle *style);
 } HearthPanelApiV1;
 
 /* ---- Hearth Address Library (HearthGetAddressApi(1)) - Hearth 0.9.12+ ----------
