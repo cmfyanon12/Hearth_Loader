@@ -135,7 +135,7 @@ static void scan_items(const wchar_t *pack, const wchar_t *path)
             char *kv = rest; TRIM(kv); rest = nx;
             if (!kv[0]) continue;
             char key[32] = "", val[64] = ""; if (sscanf(kv, "%31s %63s", key, val) != 2) { bad = 1; continue; }
-            if (!_stricmp(key, "factory") || !_stricmp(key, "recipe")) { strncpy(facBuf, val, 63); continue; }
+            if (!_stricmp(key, "factory") || !_stricmp(key, "recipe")) { snprintf(facBuf, sizeof facBuf, "%s", val); continue; }
             int k = 0; while (k < ST_N && _stricmp(key, k_stName[k])) k++;
             if (k == ST_N || nst >= 16) { hlog(L"[Content] %ls: Items.txt line %d - \"%hs\" isn't a stat Hearth knows - left out.", pack, line, key); continue; }
             long v = strtol(val, NULL, 0); long mx = k == ST_VALUE ? 65535 : 255;
@@ -313,7 +313,6 @@ static void known_save(void)
     fclose(f); g_knDirty = 0;
 }
 typedef struct { uint32_t id, t; const char *name, *fac, *tmpl; const wchar_t *pack; int orphan; const ItemDef *def; } ItAdd;
-static int itadd_cmp(const void *a, const void *b) { uint32_t x = ((const ItAdd *)a)->id, y = ((const ItAdd *)b)->id; return x < y ? -1 : x > y; }
 
 /* the item database as the game reads it: 0xDBAC0D09, u32 index bytes ((count + 1) * 16), the index
    {u32 id, u32 kind, u32 offset, u32 size} sorted by id (+ one spare), then the records (offsets from their start).

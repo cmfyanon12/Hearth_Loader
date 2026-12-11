@@ -304,7 +304,7 @@ __declspec(dllexport) int HearthStart(const wchar_t *gameDir)
     content_init();         /* content packs (HearthLoader\\Content): hooked before the game opens its packages */
     hlog(L"[Hearth] Mods: %ls", g_modsDir);
     hlog(L"[Hearth] Settings: %ls", g_cfgRoot);
-    notify_init();          /* Hearth's own page (messages and sounds), before the mods' */
+    notify_init();          /* Hearth's own page (messages and font), before the mods' */
     scan_mods();
     for (int i = 0; i < g_modCount; i++) if (g_mods[i].replaces[0]) load_mod(&g_mods[i], 0);   /* 0.9.26: the mods that carry others first */
     for (int i = 0; i < g_modCount; i++) load_mod(&g_mods[i], 0);
@@ -330,6 +330,7 @@ __declspec(dllexport) const void *HearthGetSettingsApi(uint32_t version) { retur
 __declspec(dllexport) const void *HearthGetHooksApi(uint32_t version) { return version == 1 ? hooks_api() : NULL; }
 __declspec(dllexport) const void *HearthGetCameraHookHost(uint32_t version) { return version == 1 ? camera_host() : NULL; }
 __declspec(dllexport) const void *HearthGetCallHookApi(uint32_t version) { return version == 1 ? call_hook_api() : NULL; }
+__declspec(dllexport) const void *HearthGetPatchApi(uint32_t version) { return version == 1 ? patch_api() : NULL; }   /* 0.9.31 */
 __declspec(dllexport) const void *HearthGetNotifyApi(uint32_t version) { return version == 1 ? notify_api() : NULL; }
 __declspec(dllexport) const void *HearthGetPanelApi(uint32_t version) { return version == 1 ? panel_api() : NULL; }
 __declspec(dllexport) const void *HearthGetAddressApi(uint32_t version) { return version == 1 ? address_api() : NULL; }

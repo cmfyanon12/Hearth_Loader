@@ -113,8 +113,8 @@ Everything else, you ask HearthCore.dll for:
   const HearthSettingsApiV1 *settings = get ? get(1) : NULL;
 
 The same way for: HearthGetNotifyApi, HearthGetPanelApi, HearthGetHooksApi,
-HearthGetCallHookApi and HearthGetCameraHookHost. Each one gives NULL if this
-Hearth doesn't have it, so check before you use it.
+HearthGetCallHookApi, HearthGetCameraHookHost and HearthGetPatchApi (0.9.31+).
+Each one gives NULL if this Hearth doesn't have it, so check before you use it.
 
 Two plain functions too (also found with GetProcAddress):
   HearthInputCaptured()  1 while the player is binding a key or typing in
@@ -179,16 +179,18 @@ more (each with its own id).
 
 7. TALKING TO THE PLAYER
 ------------------------
-Messages: a short line at the top of the game window, with a sound.
+Messages: a short line at the top of the game window.
 
   notify->Notify(L"Saved!", HEARTH_NOTE_GOOD);
 
-  HEARTH_NOTE_INFO   no sound          HEARTH_NOTE_GOOD  a chime
-  HEARTH_NOTE_BAD    a warning sound
-  add | HEARTH_NOTE_SILENT for no sound, | HEARTH_NOTE_LOG_ONLY for the log only.
+  HEARTH_NOTE_INFO   plain            HEARTH_NOTE_GOOD  good news
+  HEARTH_NOTE_BAD    something went wrong
+  add | HEARTH_NOTE_LOG_ONLY for the log only.
 
-The player decides in F10 whether messages and sounds are shown at all, so
-you don't need your own switch for that. Works from any thread.
+Messages are silent: from 0.9.31 Hearth never plays a sound for them (before,
+GOOD chimed and BAD played a warning). HEARTH_NOTE_SILENT is still accepted
+and changes nothing now. The player decides in F10 whether messages are shown
+at all, so you don't need your own switch for that. Works from any thread.
 
 Your own tab in F10 (a "panel"): for anything more than switches and sliders.
 Register a draw function. While the player has your tab open, Hearth calls it
@@ -206,6 +208,13 @@ RegisterScreenEx takes a HearthScreenStyle - how much of the window it uses,
 how see-through it is, how dark the game behind it gets, a fade in and out,
 and no title line if you'd rather not have one. Check the panel API's size
 first, older Hearths don't have it. The Delve's prayer screen is made this way.
+
+A choice the player has to make (Hearth 0.9.31 and later, panel API version
+4): add HEARTH_SCREEN_LOCKED and the screen has no close cross, and Esc and
+F10 don't close it - only your Close() does. HEARTH_SCREEN_NO_FRAME leaves out
+its background and gold frame, so your pictures are all there is; with a
+dimAlpha of 1 they sit on black. Older Hearths ignore both. The Delve's pact
+screen uses them.
 
 Drawing a big picture every frame, like a map? Give your Canvas a serial
 number (Hearth 0.9.30 and later): set io.serial to something that changes
@@ -273,9 +282,37 @@ with other mods, and can undo it all.
   in a table for yours.
 - Camera hooks (HearthGetCameraHookHost): the camera and movement calls
   First Person uses.
+- Code patches (HearthGetPatchApi, 0.9.31+): for a change that isn't a call
+  or a pointer - a few bytes of the game's code, like a number inside an
+  instruction. You give the address, the bytes you expect there, and the new
+  bytes (up to 16). Hearth checks them, refuses a patch that overlaps another
+  mod's hook or patch, and keeps the original bytes so Remove and ReleaseOwner
+  (the pointer hooks' functions) can put them back. One mod per byte.
+
+    static const uint8_t want[3] = { 0xC7, 0x40, 0x2C };  /* mov dword [rax+2Ch], imm32 */
+    uint32_t value = 0x260;
+    api->Patch(L"MyMod", exe + 0x137CA1, want, 3, 3, &value, 4, &result);
+
+There are up to 4096 hooks and patches in all (0.9.31+; 128 before).
 
 Your hook runs on whichever thread the game calls it from (usually the main
 game thread). Keep it quick and never let it crash: check everything.
+
+What Hearth guarantees (details in HOOKS.md, next to this guide in the SDK
+download, and docs/HOOKS.md in the source):
+- You can install and remove hooks at start-up or later from your own
+  thread. Pointer swaps are atomic; for CALL hooks and code patches Hearth
+  pauses the game's other threads for the instant the code is rewritten.
+- A hook that's refused or fails changes nothing, and a removal that fails
+  leaves the hook in place and working. Check the return value (0 = done;
+  the HEARTH_HOOK_ERR_ codes in hearth_sdk.h) and the result's flags.
+- Shared hooks can be removed in any order (0.9.31+).
+- Your hook function must stay valid for the whole game: a thread can still
+  be passing through it just after you remove the hook. (Hearth never
+  unloads mods, so this holds as long as you don't unload yourself.)
+- If the shared stack changes while a thread is inside it, that thread can
+  follow the old link once. Don't rely on a shared hook running exactly
+  once per call while hooks on the same call are coming and going.
 
 Drawing on top of the game
 Two ways:

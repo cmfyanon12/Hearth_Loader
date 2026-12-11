@@ -515,7 +515,7 @@ static DWORD WINAPI ui_thread(LPVOID unused)
         if (key_binding_captured()) { prev = down; continue; }   /* the menu is binding a key */
         if (down && !prev) {
             HWND fg = GetForegroundWindow();
-            if (fg && fg == g_gameWnd && overlay_active()) InterlockedExchange(&g_menuOpen, !g_menuOpen);   /* in-game menu */
+            if (fg && fg == g_gameWnd && overlay_active()) { if (!overlay_screen_locked()) InterlockedExchange(&g_menuOpen, !g_menuOpen); }   /* in-game menu (0.9.31: not over a locked screen) */
             else if (fg && (fg == g_wnd || fg == g_gameWnd)) PostMessageW(g_wnd, WM_HEARTH_TOGGLE, 0, 0);        /* fallback window */
         }
         prev = down;

@@ -47,6 +47,17 @@ Or see them all on [my Modhold page](https://modholdmods.com/u/ComfyWizard).
 
 ## What's new
 
+### 0.9.31
+
+- **No more chimes.** Messages from mods (and from Hearth itself) don't make a sound anymore, ever, so the Sounds switch is gone from the "Hearth Loader" page. The messages still show, and the game's own sounds aren't touched.
+- For modders: `HEARTH_NOTE_GOOD` and `HEARTH_NOTE_BAD` now only change the message's colour. `HEARTH_NOTE_SILENT` still works, it just doesn't change anything now.
+- **Safer hooks while the game is running.** When a mod redirects one of the game's calls, Hearth now pauses the game's other threads for that instant, so no thread can ever run a half-changed instruction. Every change to the game's memory is checked and read back, and a failure leaves nothing half-done.
+- For modders: shared CALL hooks can be removed in any order, a hook that can't be removed keeps its handle, the jump stubs are locked read-only and never run out, and there are new result flags and error codes (`hearth_sdk.h`). The guarantees and limits are written up in [`docs/HOOKS.md`](docs/HOOKS.md), and `tests/` has the hook manager's tests.
+- The loader now builds with every compiler warning on and none left.
+- For modders: two new screen options (panel API version 4). `HEARTH_SCREEN_LOCKED` makes a screen the player can't close (no close cross, and Esc and F10 leave it alone) until your mod closes it, for a choice they have to make. `HEARTH_SCREEN_NO_FRAME` leaves out the screen's background and frame, so your pictures are all there is. Older Hearths ignore both.
+- For modders: **a code patch service** (`HearthGetPatchApi`). For when a mod needs to change a few bytes of the game's code instead of a call or a pointer: Hearth checks the bytes are what you expect, refuses anything that overlaps another mod's hook or patch, writes them with the game paused for that instant, and keeps the originals so Remove and ReleaseOwner put them back. My own mods don't patch the game by themselves anymore.
+- **Room for more hooks.** The hook table grows as it's needed, up to 4096 hooks and patches. It used to stop at 128.
+
 ### 0.9.30
 
 - **Smoother big screens.** Hearth used to send a mod's whole picture to your graphics card every single frame, even when nothing on it had changed. Now it only does that when something actually changed, so things like Map System's full map run a lot smoother. If your full map felt sluggish, this one's for you.
@@ -88,7 +99,8 @@ The version number is `HEARTH_VERSION` in `src/core.h`, in case you're wondering
 | `sdk/` | `hearth_sdk.h` and the modding guide |
 | `sdk/example/` | HelloHearth, a tiny example mod |
 | `AddressLibrary/` | the game version table and the recipes that find each name |
-| `docs/` | the player readme that ships in the zips |
+| `docs/` | the player readme that ships in the zips, and `HOOKS.md` (what the hook manager guarantees) |
+| `tests/` | the hook manager's tests, run without the game (`tests/run_hook_tests.sh`) |
 | `build.sh` | builds and packs everything |
 
 ## Making mods
@@ -105,41 +117,15 @@ Hooks get checked against the game code first. If two mods go for the same spot,
 
 
 
-## Hearth Loader – Known Issues & Things to Improve
+## Minor issues
 
-There are a few areas of Hearth Loader that I'd like to revisit as development continues. Most of these aren't necessarily problems you'll run into during normal use, but they're worth talking about, especially as the loader grows and more mods start relying on it.
+Nothing serious that I know of. A few small things worth knowing:
 
-
-Memory protection:
-
-In hooks.c, the write_code() function temporarily changes memory permissions so it can modify executable code, then attempts to restore the original permissions afterward. I need to improve how restoration failures are handled. Currently, the operation doesn't adequately verify that the original permissions were successfully restored. If that fails, memory could be left in a different protection state than intended without the failure being properly reported.
-I'd like to tighten this up and make sure these operations fail cleanly rather than silently leaving things in an unexpected state.
-
-
-Thread safety when installing hooks:
-
-The hook manager keeps track of installed hooks, ownership, conflicts, and removal. It also uses a critical section to protect its internal registry. However, protecting the registry does not mean it's safe to modify the actual game instructions while other threads are running. Some of the CALL hooks currently modify instructions using a four-byte memory write. If another thread happens to execute that code during the patch, there's a potential for inconsistent execution. This is something I want to look at more closely, particularly if I expand support for installing and removing hooks while the game is running.
-
-
-Compiler warnings:
-
-I've currently disabled -Wformat and -Wcast-function-type in the build configuration. There are reasons these warnings can become noisy in a project that deals with Windows APIs, DLL exports, and function pointers, but disabling them entirely isn't ideal. I'd prefer to go through the existing code, fix anything legitimate that they're warning about, and only suppress individual cases where there's a good reason to do so.
-
-
-Hook cleanup and mod compatibility:
-
-One of the reasons I built a centralized hook manager was to avoid having every mod independently manage its own patches and potentially interfere with other mods. That solves part of the problem, but there's still more to consider when hooks are installed, replaced, or removed while the game is running.
-Specifically, removing a hook from the registry does not automatically mean no other thread is currently executing the affected code.
-I'd like to make the lifecycle of hooks more robust so that installing and removing them is a routine, especially when multiple mods are involved.
-
-
-TLDR: - Revisit the disabled compiler warnings:
-- Make memory protection changes more reliable and properly handle failures.
-- Make hook installation and removal safer during runtime.
-- Improve thread safety around executable memory patching.
-
-
-None of these are reasons to consider the loader fundamentally broken, but they're things worth improving before calling the project fully mature. BUT I'd rather document these considerations and address them properly than pretend the implementation is finished just because it currently works.
+- The game keeps running while the F10 menu or a mod's full-screen view (like a map) is open, so maybe don't open it mid-fight.
+- Mods can't be switched on or off mid-game. The switch in F10 -> Mods kicks in the next time you start the game.
+- Only Exanima 0.9.5.2 (64-bit) is supported. Another game version needs its own Address Library table before mods will work on it.
+- Hearth is still experimental, which is why it isn't 1.0 yet. The way mods talk to it can still change between versions.
+- For modders: a few limits just come with hooking a game while it's running. If hooks on one call are added or removed while a thread is inside that call, that one call might run a hook twice or skip it. Hearth can't coordinate with mods that write to the game's memory themselves. And the fast way of pausing the game's threads uses a Windows function that isn't officially documented, with a slower fallback. The details are in [docs/HOOKS.md](docs/HOOKS.md).
 
 
 ## Network disclosure

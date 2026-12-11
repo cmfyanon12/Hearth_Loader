@@ -1052,7 +1052,17 @@ static int panel_is_open(const wchar_t *id)
     return id && g_menuOpen && i >= 0 && i < PANEL_MAX && g_panels[i].used && !_wcsicmp(g_panels[i].id, id);
 }
 static void panel_close(void) { InterlockedExchange(&g_menuOpen, 0); }
-static const HearthPanelApiV1 k_panelApi = { sizeof(HearthPanelApiV1), 3, panel_register, panel_open, panel_is_open, panel_close, screen_register, screen_register_ex };
+/* 0.9.31: version 4 - HEARTH_SCREEN_LOCKED and HEARTH_SCREEN_NO_FRAME */
+static const HearthPanelApiV1 k_panelApi = { sizeof(HearthPanelApiV1), 4, panel_register, panel_open, panel_is_open, panel_close, screen_register, screen_register_ex };
+/* 0.9.31: a locked screen (HEARTH_SCREEN_LOCKED) is showing, or asked to open - Esc and F10 leave it alone; only its mod closes it */
+int overlay_screen_locked(void)
+{
+    if (!g_menuOpen) return 0;
+    LONG i = g_screen;
+    if (g_openPanelReq && g_openPanel[0]) {                         /* asked to open, not shown yet */
+        for (int k = 0; k < PANEL_MAX; k++) if (g_panels[k].used && g_panels[k].screen && !_wcsicmp(g_panels[k].id, g_openPanel)) { i = k; break; } }
+    return i >= 0 && i < PANEL_MAX && g_panels[i].used && g_panels[i].styled && (g_panels[i].st.flags & HEARTH_SCREEN_LOCKED);
+}
 const void *panel_api(void) { return &k_panelApi; }
 
 /* A scrolling area: wheel + a scrollbar that only appears when the content
@@ -1284,18 +1294,17 @@ static void draw_keys(const Input *inp, float rx0, float ry0, float rx1, float r
 
 /* ---------------------------------------------------------------- on-screen messages
  * Mods (and Hearth) report things with Notify: a short line drawn at the top
- * of the game window for a few seconds, plus a sound. "Hearth Loader" in the
- * F10 menu turns the sounds and the messages on or off. */
+ * of the game window for a few seconds. "Hearth Loader" in the F10 menu turns
+ * the messages on or off. 0.9.31 (Colton: "make sure nothing plays any chimes
+ * whatsoever"): no sounds at all - the kind only picks the message's colour. */
 enum { NOTE_INFO = 0, NOTE_GOOD = 1, NOTE_BAD = 2, NOTE_SILENT = 0x100, NOTE_LOG_ONLY = 0x200 };
 typedef struct { wchar_t text[200]; int kind; ULONGLONG start, until; } Toast;
 #define TOAST_MAX 5
 static Toast g_toasts[TOAST_MAX];
 static int g_toastN;
 static SRWLOCK g_toastLock = SRWLOCK_INIT;
-enum { HS_SOUNDS, HS_MESSAGES, HS_SECONDS, HS_FONT, HS_COUNT };
+enum { HS_MESSAGES, HS_SECONDS, HS_FONT, HS_COUNT };   /* 0.9.31: the Sounds switch is gone (no sounds) */
 static const HearthSettingV1 k_hearthSettings[HS_COUNT] = {
-    { sizeof(HearthSettingV1), HEARTH_BOOL, L"Sounds", L"Sounds", NULL,
-      L"On: mods play a chime when something worked (a save, an item given...) and a warning sound when it didn't.", NULL, 1, 0, 1, 1 },
     { sizeof(HearthSettingV1), HEARTH_BOOL, L"Messages", L"On-screen messages", NULL,
       L"On: mods show a short message at the top of the screen when something happens.", NULL, 1, 0, 1, 1 },
     { sizeof(HearthSettingV1), HEARTH_FLOAT, L"MessageSeconds", L"Message time (seconds)", NULL,
@@ -1317,7 +1326,7 @@ void notify_init(void)
     static HearthPageV1 pg;
     memset(&pg, 0, sizeof pg);
     pg.size = sizeof pg; pg.version = 1;
-    pg.id = L"HearthLoader"; pg.title = L"Hearth Loader"; pg.subtitle = L"Messages, sounds and font";
+    pg.id = L"HearthLoader"; pg.title = L"Hearth Loader"; pg.subtitle = L"Messages and font";
     pg.count = HS_COUNT; pg.settings = k_hearthSettings;
     settings_set_loading_mod(NULL);
     int h = settings_api()->RegisterPage(&pg);
@@ -1330,10 +1339,6 @@ static void notify(const wchar_t *text, int kind)
     hlog(L"[Message] %ls", text);
     if (kind & NOTE_LOG_ONLY) return;
     int k = kind & 0xFF;
-    if (!(kind & NOTE_SILENT) && hearth_setting(HS_SOUNDS) >= 0.5) {
-        if (k == NOTE_GOOD) PlaySoundW(L"SystemAsterisk", NULL, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-        else if (k == NOTE_BAD) PlaySoundW(L"SystemHand", NULL, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-    }
     if (hearth_setting(HS_MESSAGES) < 0.5) return;
     ULONGLONG now = GetTickCount64();
     AcquireSRWLockExclusive(&g_toastLock);
@@ -1454,18 +1459,21 @@ static void draw_screen(float W, float H, const Input *in)
     const HearthScreenStyle *st = pn->styled ? &pn->st : NULL;     /* 0.9.29: RegisterScreenEx - a look of its own */
     float dim = st && st->dimAlpha != 0 ? fminf(fmaxf(st->dimAlpha, 0), 1) : 0.55f, back = st && st->backAlpha != 0 ? fminf(fmaxf(st->backAlpha, 0), 1) : 0.97f;
     int noTitle = st && (st->flags & HEARTH_SCREEN_NO_TITLE);
+    int locked = st && (st->flags & HEARTH_SCREEN_LOCKED), noFrame = st && (st->flags & HEARTH_SCREEN_NO_FRAME);   /* 0.9.31 */
     if (dim > 0) rect(0, 0, W, H, C(0x000000, dim));
     float m = fmaxf(12 * s, 2), px = m, py = m, pw = W - 2 * m, ph = H - 2 * m, pad = 16 * s;
     if (st) { float fw = st->width > 0 ? fminf(fmaxf(st->width, 0.2f), 1) : 1, fh = st->height > 0 ? fminf(fmaxf(st->height, 0.2f), 1) : 1;
               pw = (W - 2 * m) * fw; ph = (H - 2 * m) * fh; px = (W - pw) * 0.5f; py = (H - ph) * 0.5f; }
-    if (back > 0) rect(px, py, px + pw, py + ph, C(st && st->backColor ? st->backColor : COL_PANEL, back));
-    frame(px, py, px + pw, py + ph, fmaxf(2, 2 * s), C(COL_GOLD, 1));
-    frame(px + 6 * s, py + 6 * s, px + pw - 6 * s, py + ph - 6 * s, 1, C(COL_GOLD_DIM, 0.8f));
+    if (!noFrame) {
+        if (back > 0) rect(px, py, px + pw, py + ph, C(st && st->backColor ? st->backColor : COL_PANEL, back));
+        frame(px, py, px + pw, py + ph, fmaxf(2, 2 * s), C(COL_GOLD, 1));
+        frame(px + 6 * s, py + 6 * s, px + pw - 6 * s, py + ph - 6 * s, 1, C(COL_GOLD_DIM, 0.8f));
+    }
     float hy = py + pad, cs = 30 * s;
     int closed = 0;
     if (!noTitle) {
         text(F_TITLE, px + pad, hy, pn->title, C(COL_TEXT, 1));
-        close_cross(in, px + pw - pad, hy, cs, &closed);
+        if (!locked) close_cross(in, px + pw - pad, hy, cs, &closed);
         if (closed) { InterlockedExchange(&g_menuOpen, 0); return; }
     }
     float top = noTitle ? py + pad : hy + fmaxf(g_fonts[F_TITLE].lineH, cs) + 10 * s;
@@ -1473,7 +1481,7 @@ static void draw_screen(float W, float H, const Input *in)
     g_inScreen = 1; g_clearCanvas = st && (st->flags & HEARTH_SCREEN_CLEAR_CANVAS);
     panel_body(pn, i, in, px + pad, noTitle ? top : top + 4 * s, px + pw - pad, py + ph - pad, 0, NULL);
     g_inScreen = 0; g_clearCanvas = 0;
-    if (noTitle) {                                                  /* the cross over the content, top right */
+    if (noTitle && !locked) {                                       /* the cross over the content, top right */
         close_cross(in, px + pw - pad, hy, cs, &closed);
         if (closed) { InterlockedExchange(&g_menuOpen, 0); return; }
     }
@@ -1694,8 +1702,6 @@ static void draw_menu(float W, float H, const Input *in)
         text(F_HEAD, rx0, y, p->title, C(COL_TEXT, 1));
         if (wcscmp(p->subtitle, p->title)) text(F_SMALL, rx0 + text_w(F_HEAD, p->title) + 14 * s, y + 4 * s, p->subtitle, C(COL_TEXT_DIM, 1));
         y += g_fonts[F_HEAD].lineH + 10 * s;
-        uint32_t shown = 0;
-        for (uint32_t i = 0; i < p->count; i++) shown += p->type[i] != SET_KEY;
         float rowH = 40 * s, vy0 = y, vy1 = ry1, secH = 40 * s;
         /* each row's top within the page: rows with a heading get room for it above */
         float rowTop[SET_MAX], contentH = 0;
@@ -2171,7 +2177,7 @@ static LRESULT CALLBACK hearth_wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         switch (msg) {
         case WM_MOUSEWHEEL: InterlockedExchangeAdd(&g_wheel, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0;
         case WM_KEYDOWN:
-            if (wp == VK_ESCAPE) InterlockedExchange(&g_menuOpen, 0);
+            if (wp == VK_ESCAPE) { if (!overlay_screen_locked()) InterlockedExchange(&g_menuOpen, 0); }   /* 0.9.31: not a locked screen */
             else if (wp == VK_UP || wp == VK_DOWN || wp == VK_PRIOR || wp == VK_NEXT || wp == VK_HOME || wp == VK_END || wp == VK_DELETE)
                 key_push(0xE000 | (LONG)wp);
             return 0;

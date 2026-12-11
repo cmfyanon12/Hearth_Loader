@@ -15,7 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEARTH_VERSION L"0.9.30"
+#define HEARTH_VERSION L"0.9.31"
 
 /* ---- logging (core.c) ---- */
 void hlog(const wchar_t *fmt, ...);
@@ -60,6 +60,7 @@ void settings_set_loading_mod(const wchar_t *modId);
 const void *hooks_api(void);
 const void *camera_host(void);
 const void *call_hook_api(void);
+const void *patch_api(void);                 /* 0.9.31: code patches (hooks.c) */
 const void *notify_api(void);
 void addrlib_init(void);
 uint32_t addr_rva(const char *name);      /* Hearth Address Library: a game thing by name, 0 = not known in this version */
@@ -79,6 +80,7 @@ void overlay_poll(HWND gameWnd);
 void overlay_attach_input(HWND gameWnd);
 void overlay_hold_mouse_setup(void);
 int  overlay_active(void);
+int  overlay_screen_locked(void);   /* 0.9.31: a HEARTH_SCREEN_LOCKED screen is up - Esc and F10 leave it be */
 const void *panel_api(void);
 const wchar_t *settings_loading_mod(void);
 extern UINT g_settingsVk, g_settingsMods;

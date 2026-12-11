@@ -7,7 +7,7 @@
 set -e
 cd "$(dirname "$0")"
 CC="${CC:-x86_64-w64-mingw32-gcc}"
-CF="-O2 -Wall -Wextra -Wno-format -Wno-cast-function-type -shared -static-libgcc -s"
+CF="-O2 -Wall -Wextra -shared -static-libgcc -s"
 VER=$(sed -n 's/.*HEARTH_VERSION L"\(.*\)".*/\1/p' src/core.h)
 OUT=build
 H=$OUT/HearthLoader
@@ -34,7 +34,7 @@ mv sdk/example/HelloHearth.dll "$H/SDK/Example/"
 cp docs/HearthLoader-README.txt "$H/"
 cp AddressLibrary/* "$H/AddressLibrary/"
 cp LICENSE "$H/LICENSE.txt"
-cp sdk/hearth_sdk.h sdk/Hearth-Modding-Guide.txt "$H/SDK/"
+cp sdk/hearth_sdk.h sdk/Hearth-Modding-Guide.txt docs/HOOKS.md "$H/SDK/"
 cp sdk/hearth_sdk.h sdk/example/HelloHearth.c sdk/example/HelloHearth.hearth.ini "$H/SDK/Example/"
 cp src/*.c src/*.h src/*.S src/*.def src/build.sh sdk/hearth_sdk.h "$H/Source/"
 

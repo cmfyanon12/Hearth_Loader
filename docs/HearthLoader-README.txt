@@ -1,4 +1,4 @@
-HEARTH LOADER 0.9.30
+HEARTH LOADER 0.9.31
 by ColtonDev. Open source, MIT license.
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
@@ -58,10 +58,10 @@ else, that one loses it and the menu tells you which, so nothing ends up on
 the same key twice.
 
 MESSAGES
-Mods can pop up short messages at the top of the screen with a chime or a
-warning sound, like when a save worked or an item was given. If the chimes get
-on your nerves, the "Hearth Loader" page in F10 can turn sounds and messages
-off, and set how long messages stay up.
+Mods can pop up short messages at the top of the screen, like when a save
+worked or an item was given. They're quiet: Hearth never plays a sound for
+them. The "Hearth Loader" page in F10 can turn messages off, and set how long
+they stay up.
 
 FONT
 The menu and messages use Exanima's own lettering, read straight from the
@@ -148,6 +148,24 @@ HearthLoader\Source in the SDK download. Build it with MinGW-w64 (see
 build.sh).
 
 CHANGES
+0.9.31
+- No more chimes. Messages from mods (and from Hearth itself) don't make a
+  sound anymore, ever, so the Sounds switch is gone from the "Hearth Loader"
+  page. The messages still show, same as before. The game's own sounds aren't
+  touched.
+- Under the hood: when a mod changes the game while it's running, Hearth now
+  makes sure no part of the game can trip over a half-made change, and checks
+  every change it makes. Nothing you'll see, just fewer ways for things to go
+  wrong. (Modders: see HOOKS.md in the SDK download.)
+- For modders: a screen can now be one the player has to answer - no close
+  cross, and Esc and F10 don't close it - and it can leave out its frame and
+  background. See the modding guide.
+- For modders: a new code patch service, for when a mod needs to change a few
+  bytes of the game's code rather than a call or a pointer. Hearth checks and
+  keeps track of those too, so no mod has to patch the game by itself anymore
+  (the Delve and Hearth Trader don't, from this version on). And there's room
+  for 4096 hooks now instead of 128.
+
 0.9.30
 - Smoother big screens. Hearth used to send a mod's whole picture to your
   graphics card every single frame, even when nothing on it had changed. Now

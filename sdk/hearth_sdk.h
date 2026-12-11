@@ -159,9 +159,20 @@ typedef struct {
     uint32_t handle;           /* nonzero when installed */
     uint32_t state;            /* 1 = active */
     uint32_t win32;            /* Windows error, if any */
-    uint32_t flags;            /* 2 = it was already installed for you */
+    uint32_t flags;            /* 2 = it was already installed for you; 4 = shared with other mods;
+                                  0.9.31+: 8 = installed, but the memory's protection couldn't be put back;
+                                  16 = installed, but Windows reported the instruction cache flush as failed */
     uint32_t reserved[3];
 } HearthHookResult;
+/* What the hook functions return: 0 = done, or one of these. HOOKS.md (in the SDK download; docs/HOOKS.md in the source)
+   has the details: guarantees, threads, removal, limits. */
+enum { HEARTH_HOOK_ERR_ARGS = -1, HEARTH_HOOK_ERR_MISMATCH = -3, HEARTH_HOOK_ERR_CONFLICT = -4, HEARTH_HOOK_ERR_CHANGED = -5,
+       HEARTH_HOOK_ERR_PROTECT = -6, HEARTH_HOOK_ERR_NOTFOUND = -7,
+       HEARTH_HOOK_ERR_VERIFY = -8,      /* 0.9.31+: the write didn't read back; the original bytes were put back */
+       HEARTH_HOOK_ERR_BUSY = -9,        /* 0.9.31+: a game thread kept stopping inside that instruction; nothing changed */
+       HEARTH_HOOK_ERR_GAME = -10,
+       HEARTH_HOOK_ERR_FULL = -11,       /* 0.9.31+: the hook table is full */
+       HEARTH_HOOK_ERR_UNKNOWN_SITE = -20, HEARTH_HOOK_ERR_STUB = -23, HEARTH_HOOK_ERR_INCOMPLETE = -30 };
 
 typedef struct {
     uint32_t size;             /* set to 0x10 */
@@ -182,8 +193,11 @@ typedef struct {
  * Hearth checks the call goes to `expected` first. If another mod already
  * redirected the same call through this service, your hook goes in front and
  * *next is set to that mod's function, so both run: always call on through
- * *next, never straight to the game. Undo with Remove/ReleaseOwner (newest
- * first). Example:
+ * *next, never straight to the game. Undo with Remove/ReleaseOwner, in any
+ * order from 0.9.31 (taking yours out from under another mod points that mod
+ * past it). Installing and removing is safe while the game runs: Hearth
+ * pauses the game's other threads for the moment the CALL is rewritten.
+ * Example:
  *   static uint64_t (*next_fn)(void *);
  *   static uint64_t my_fn(void *a) { ...; return next_fn(a); }
  *   api->Install(L"MyMod", exe + 0x123456, exe + 0x0ABCDE, (void *)my_fn, (void **)&next_fn, &res);
@@ -193,13 +207,33 @@ typedef struct {
     int (*Install)(const wchar_t *owner, uint8_t *site, void *expected, void *replacement, void **next, HearthHookResult *res);
 } HearthCallHookApiV1;
 
+/* ---- code patches (HearthGetPatchApi(1), Hearth 0.9.31+) --------------------
+ * For a change that isn't a CALL's target or a pointer: a few bytes of the
+ * game's code (an immediate, a displacement, one instruction swapped for
+ * another of the same length). Hearth checks the expectLen bytes at `at`
+ * against `expect`, refuses a patch that overlaps any other mod's hook or
+ * patch, writes `len` bytes (1-16) at at + offset with the game's other
+ * threads paused, and keeps the original bytes: Remove / ReleaseOwner (the
+ * hooks API) put them back. One mod per byte: patches don't share. Asking for
+ * the same patch again returns its handle (flag 2). Older loaders don't have
+ * it (GetProcAddress returns NULL): patch nothing, or do it yourself there.
+ * Example - the 4-byte value of `mov dword [rax+2Ch], imm32` (C7 40 2C imm32):
+ *   static const uint8_t want[3] = { 0xC7, 0x40, 0x2C }; uint32_t v = 0x260;
+ *   api->Patch(L"MyMod", exe + 0x137CA1, want, 3, 3, &v, 4, &res);
+ */
+typedef struct {
+    uint32_t size, version;
+    int (*Patch)(const wchar_t *owner, uint8_t *at, const void *expect, uint32_t expectLen, uint32_t offset,
+                 const void *bytes, uint32_t len, HearthHookResult *res);
+} HearthPatchApiV1;
+
 /* ---- messages (HearthGetNotifyApi(1)) ----------------------------------------
  * Tell the player something: a short line at the top of the game window for a
- * few seconds, plus a sound - both follow the player's choices in the
- * "Hearth Loader" page (sounds / on-screen messages on or off). Also logged.
- * kind: HEARTH_NOTE_INFO (no sound), _GOOD (chime), _BAD (warning sound);
- * add HEARTH_NOTE_SILENT for no sound, HEARTH_NOTE_LOG_ONLY for the log only.
- * Any thread. */
+ * few seconds (the player can turn messages off on the "Hearth Loader" page).
+ * Also logged. kind: HEARTH_NOTE_INFO, _GOOD or _BAD (the message's colour);
+ * add HEARTH_NOTE_LOG_ONLY for the log only. Hearth 0.9.31+ plays no sounds
+ * (before, _GOOD chimed and _BAD played a warning unless you added
+ * HEARTH_NOTE_SILENT, which is still accepted). Any thread. */
 enum { HEARTH_NOTE_INFO = 0, HEARTH_NOTE_GOOD = 1, HEARTH_NOTE_BAD = 2, HEARTH_NOTE_SILENT = 0x100, HEARTH_NOTE_LOG_ONLY = 0x200 };
 typedef struct {
     uint32_t size, version;
@@ -273,7 +307,11 @@ typedef void (*HearthPanelDrawFn)(void *user, const HearthUiV1 *ui, HearthUiCtx 
 /* Hearth 0.9.29+: how a screen made with RegisterScreenEx looks (any field 0 = as a plain screen). */
 enum { HEARTH_SCREEN_CLEAR_CANVAS = 1,   /* its canvases draw no background or frame of their own: the see-through
                                             parts of a picture show the screen (and the game) behind */
-       HEARTH_SCREEN_NO_TITLE = 2 };     /* no title line; the close cross stays, top right, over the content */
+       HEARTH_SCREEN_NO_TITLE = 2,       /* no title line; the close cross stays, top right, over the content */
+       HEARTH_SCREEN_LOCKED = 4,         /* Hearth 0.9.31+ (panel API version 4): no close cross, and Esc, F10 and a gamepad's
+                                            back don't close it - only the mod's Close(). For a choice the player has to make. */
+       HEARTH_SCREEN_NO_FRAME = 8 };     /* Hearth 0.9.31+ (panel API version 4): no background, frame or border of its own -
+                                            the mod's pictures are all there is (with dimAlpha 1, on black) */
 typedef struct HearthScreenStyle {
     uint32_t size;               /* set to sizeof(HearthScreenStyle) */
     float width, height;         /* share of the game window, 0.2 - 1, centred (0 = the whole window) */
@@ -296,7 +334,8 @@ typedef struct {
        its title and a close button; Esc or Close() closes it. Drawn like a panel. */
     int  (*RegisterScreen)(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user); /* > 0 = ok */
     /* version 3 (Hearth 0.9.29+; check api->size): a screen with a look of its own - smaller than the
-       window, see-through (see HearthScreenStyle). style NULL = as RegisterScreen. */
+       window, see-through (see HearthScreenStyle). style NULL = as RegisterScreen.
+       version 4 (Hearth 0.9.31+): HEARTH_SCREEN_LOCKED and HEARTH_SCREEN_NO_FRAME work (older loaders ignore them). */
     int  (*RegisterScreenEx)(const wchar_t *id, const wchar_t *title, HearthPanelDrawFn draw, void *user, const HearthScreenStyle *style);
 } HearthPanelApiV1;
 
@@ -323,6 +362,6 @@ typedef struct {
  *   HMODULE h = GetModuleHandleW(L"HearthCore.dll");
  *   const HearthSettingsApiV1 *api = ((const HearthSettingsApiV1 *(*)(uint32_t))
  *       GetProcAddress(h, "HearthGetSettingsApi"))(1);
- * Also: HearthGetHooksApi, HearthGetCameraHookHost, HearthGetCallHookApi, HearthGetNotifyApi, HearthGetPanelApi, HearthGetAddressApi. Each
- * returns NULL for an unknown version. */
+ * Also: HearthGetHooksApi, HearthGetCameraHookHost, HearthGetCallHookApi, HearthGetNotifyApi, HearthGetPanelApi, HearthGetAddressApi,
+ * HearthGetPatchApi (0.9.31+). Each returns NULL for an unknown version. */
 typedef const void *(*HearthGetApiFn)(uint32_t version);

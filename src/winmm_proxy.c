@@ -48,11 +48,23 @@ typedef DWORD (WINAPI *EntryFn)(void *);
 /* Runs in place of the game's entry point. */
 static DWORD WINAPI entry_gate(void *arg)
 {
-    DWORD old;
+    /* 0.9.31: each step checked. Without the game's own entry code back, calling it would only land here again, over and
+       over, until the game crashed - so then say so and stop. */
+    DWORD old, tmp; int back = 0;
     if (VirtualProtect(g_entry, sizeof g_saved, PAGE_EXECUTE_READWRITE, &old)) {
         memcpy(g_entry, g_saved, sizeof g_saved);
-        VirtualProtect(g_entry, sizeof g_saved, old, &old);
-        FlushInstructionCache(GetCurrentProcess(), g_entry, sizeof g_saved);
+        back = !memcmp(g_entry, g_saved, sizeof g_saved);
+        if (!VirtualProtect(g_entry, sizeof g_saved, old, &tmp)) dbg(L"the game's entry code is back, but its memory protection couldn't be restored");
+        if (!FlushInstructionCache(GetCurrentProcess(), g_entry, sizeof g_saved)) dbg(L"the instruction cache flush after restoring the entry code failed");
+    }
+    if (!back) {
+        typedef int (WINAPI *MsgFn)(HWND, LPCWSTR, LPCWSTR, UINT);
+        HMODULE u = LoadLibraryW(L"user32.dll");
+        MsgFn msg = u ? (MsgFn)(void *)GetProcAddress(u, "MessageBoxW") : NULL;
+        dbg(L"couldn't put the game's entry code back; stopping");
+        if (msg) msg(NULL, L"Hearth Loader couldn't put the game's start-up code back, so the game can't start.\n\n"
+                           L"Try again. To play without mods, remove winmm.dll from the Exanima folder.", L"Hearth Loader", MB_ICONERROR);
+        ExitProcess(1);
     }
     wchar_t core[MAX_PATH];
     _snwprintf(core, MAX_PATH - 1, L"%ls\\HearthLoader\\HearthCore.dll", g_gameDir); core[MAX_PATH - 1] = 0;
@@ -78,15 +90,22 @@ static void install_gate(void)
     if (dos->e_magic != IMAGE_DOS_SIGNATURE || nt->Signature != IMAGE_NT_SIGNATURE ||
         nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return;
     g_entry = base + nt->OptionalHeader.AddressOfEntryPoint;
-    DWORD old;
-    if (!VirtualProtect(g_entry, sizeof g_saved, PAGE_EXECUTE_READWRITE, &old)) return;
+    DWORD old, tmp;
+    if (!VirtualProtect(g_entry, sizeof g_saved, PAGE_EXECUTE_READWRITE, &old)) { dbg(L"the game's entry code couldn't be made writable; starting without mods"); return; }
     memcpy(g_saved, g_entry, sizeof g_saved);
     uint64_t target = (uint64_t)(uintptr_t)&entry_gate;
-    g_entry[0] = 0x48; g_entry[1] = 0xB8;                 /* mov rax, imm64 */
-    memcpy(g_entry + 2, &target, 8);
-    g_entry[10] = 0xFF; g_entry[11] = 0xE0;               /* jmp rax */
-    VirtualProtect(g_entry, sizeof g_saved, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), g_entry, sizeof g_saved);
+    uint8_t gate[sizeof g_saved];
+    memcpy(gate, g_saved, sizeof gate);
+    gate[0] = 0x48; gate[1] = 0xB8;                       /* mov rax, imm64 */
+    memcpy(gate + 2, &target, 8);
+    gate[10] = 0xFF; gate[11] = 0xE0;                     /* jmp rax */
+    memcpy(g_entry, gate, sizeof gate);
+    if (memcmp(g_entry, gate, sizeof gate)) {             /* 0.9.31: didn't take - put the original back, start without mods */
+        memcpy(g_entry, g_saved, sizeof g_saved);
+        dbg(L"the gate didn't read back as written; starting without mods");
+    }
+    if (!VirtualProtect(g_entry, sizeof g_saved, old, &tmp)) dbg(L"the entry code's memory protection couldn't be restored");
+    if (!FlushInstructionCache(GetCurrentProcess(), g_entry, sizeof g_saved)) dbg(L"the instruction cache flush after writing the gate failed");
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
