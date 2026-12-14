@@ -47,32 +47,16 @@ Or see them all on [my Modhold page](https://modholdmods.com/u/ComfyWizard).
 
 ## What's new
 
-### 0.9.31
+### 0.9.32
 
-- **No more chimes.** Messages from mods (and from Hearth itself) don't make a sound anymore, ever, so the Sounds switch is gone from the "Hearth Loader" page. The messages still show, and the game's own sounds aren't touched.
-- For modders: `HEARTH_NOTE_GOOD` and `HEARTH_NOTE_BAD` now only change the message's colour. `HEARTH_NOTE_SILENT` still works, it just doesn't change anything now.
-- **Safer hooks while the game is running.** When a mod redirects one of the game's calls, Hearth now pauses the game's other threads for that instant, so no thread can ever run a half-changed instruction. Every change to the game's memory is checked and read back, and a failure leaves nothing half-done.
-- For modders: shared CALL hooks can be removed in any order, a hook that can't be removed keeps its handle, the jump stubs are locked read-only and never run out, and there are new result flags and error codes (`hearth_sdk.h`). The guarantees and limits are written up in [`docs/HOOKS.md`](docs/HOOKS.md), and `tests/` has the hook manager's tests.
-- The loader now builds with every compiler warning on and none left.
-- For modders: two new screen options (panel API version 4). `HEARTH_SCREEN_LOCKED` makes a screen the player can't close (no close cross, and Esc and F10 leave it alone) until your mod closes it, for a choice they have to make. `HEARTH_SCREEN_NO_FRAME` leaves out the screen's background and frame, so your pictures are all there is. Older Hearths ignore both.
-- For modders: **a code patch service** (`HearthGetPatchApi`). For when a mod needs to change a few bytes of the game's code instead of a call or a pointer: Hearth checks the bytes are what you expect, refuses anything that overlaps another mod's hook or patch, writes them with the game paused for that instant, and keeps the originals so Remove and ReleaseOwner put them back. My own mods don't patch the game by themselves anymore.
-- **Room for more hooks.** The hook table grows as it's needed, up to 4096 hooks and patches. It used to stop at 128.
-
-### 0.9.30
-
-- **Smoother big screens.** Hearth used to send a mod's whole picture to your graphics card every single frame, even when nothing on it had changed. Now it only does that when something actually changed, so things like Map System's full map run a lot smoother. If your full map felt sluggish, this one's for you.
-- For modders: the canvas has a new optional serial number you can bump whenever your picture changes. It's in `sdk/hearth_sdk.h` and the guide. Don't use it and nothing changes for you.
-
-### 0.9.29
-
-- **Mod screens can have their own look.** They don't have to take over the whole game anymore. A mod can make its screen smaller, let you see the game through it, fade it in and out, or drop the title bar. The Delve's prayer screen is the first one to use it.
-
-### 0.9.28
-
-- **The Hearth Address Library.** Borrowed the idea from Skyrim. Mods ask Hearth for things in the game by name instead of carrying hard-coded addresses, so when Exanima updates I fix one table instead of every single mod. If a mod asks for something that isn't in the table, it sits that one out and the log tells you why, instead of taking your game down with it.
-- **Content packs.** Folders in `HearthLoader\Content` can add new items (or swap out game content) without touching any of the game's files. Item Adder can make these for you. Take a pack out later and your saves still load.
-- **Mods that carry other mods.** If a mod has another one built in (the Delve does), Hearth won't start a second copy of it. F10 -> Mods shows which ones and why, and your own on/off choices are left alone.
-- **No more accidental swings.** Clicking around in the F10 menu or a mod's full screen (like a map) doesn't reach the game anymore.
+- **A nicer menu.** Mods are now little cards with a coloured strip down the side, so you can see at a glance what's running, what's off and what didn't start. Buttons, the window frame and the scrollbars got a bit of polish too, without changing the look you know.
+- **Tags.** Mods can label themselves, and the Mods page can show just the mods with a certain tag. Two of them mean something: red *Experimental* (still being worked on, expect rough edges) and amber *Early Access* (playable, but still growing). Hover a tag to see what it means.
+- **Handy buttons.** Open the log or Hearth's folder straight from the Mods page, open any mod's own folder from its page, and jump to a mod's download page with its link buttons. There's a GitHub button for the loader too.
+- **Click a mod to open it.** Clicking a mod's card on the Mods page opens its settings. The switch still just turns it on or off.
+- **Right versions for built-in mods.** Mods carried inside another mod (like the ones inside the Delve) show their own version now, not the bigger mod's.
+- Accented letters in mod names and tags show as their plain letter instead of a question mark.
+- Mod pages lost the little grey line next to their title. Cleaner.
+- For modders: `Tags=`, `NexusUrl=` and `ModHoldUrl=` in your `.hearth.ini`, and a new optional `modVersion` on settings pages for mods you carry built in. Mods built for older Hearths keep working. It's all in part 4 and part 6 of the guide.
 
 ## Building it yourself
 
@@ -87,7 +71,7 @@ pacman -S mingw-w64-ucrt-x86_64-gcc
 CC=gcc ./build.sh
 ```
 
-`./build.sh` builds into `build/`, laid out like a player's install. `./build.sh zip` also packs both release zips.
+`./build.sh` builds into `build/`, laid out like a player's install. `./build.sh zip` also packs the release zips: the player download, the Nexus one (the same loader without the ModHold link button) and the SDK.
 
 The version number is `HEARTH_VERSION` in `src/core.h`, in case you're wondering why your build still says the old one.
 
@@ -105,7 +89,7 @@ The version number is `HEARTH_VERSION` in `src/core.h`, in case you're wondering
 
 ## Making mods
 
-Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It takes you from an empty folder to a working mod using HelloHearth, which exists purely to be copied and messed with. After that, [sdk/hearth_sdk.h](sdk/hearth_sdk.h) has everything else, including the Address Library (`HearthGetAddressApi`). It's long. Sorry. `Replaces=` is in part 12 of the guide.
+Start with [sdk/Hearth-Modding-Guide.txt](sdk/Hearth-Modding-Guide.txt). It takes you from an empty folder to a working mod using HelloHearth, which exists purely to be copied and messed with. After that, [sdk/hearth_sdk.h](sdk/hearth_sdk.h) has everything else, including the Address Library (`HearthGetAddressApi`). It's long. Sorry. `Replaces=` is in part 12 of the guide; versions, tags and link buttons are in part 4.
 
 ## How it works
 

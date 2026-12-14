@@ -1,4 +1,4 @@
-HEARTH LOADER 0.9.31
+HEARTH LOADER 0.9.32
 by ColtonDev. Open source, MIT license.
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
@@ -33,6 +33,20 @@ explanation of what it does.
 Changes save as soon as you make them, so there's no Save button to forget.
 Defaults puts a page back how it came. Esc, F10 or Close gets you out.
 
+The Mods page shows every mod as a card: a coloured strip down its side says
+whether it's running (green), off, or didn't start (red). Click a card to open
+that mod's settings, or use its switch to turn it on or off. The buttons at the
+top open the log and Hearth's own folder, and each mod's page has a button to
+open its folder, plus buttons to its download page when the mod has one.
+
+TAGS
+Mods can label themselves with tags, shown on their cards. "Show:" on the Mods
+page lists only the mods with the tag you pick. Hover a tag to see what it
+means. Two have a colour of their own:
+  Experimental (red)    still being worked on: expect rough edges
+  Early Access (amber)  playable, but still growing: things may change
+                        between versions
+
 A few other things worth knowing:
 - The game keeps running while the menu is open. Maybe don't open it
   mid-fight.
@@ -42,7 +56,7 @@ A few other things worth knowing:
   "Open settings file" button.
 - If the menu can't start for some reason, F10 opens a plain settings window
   instead. The log will say what went wrong.
-- Don't like F10? Change it on the Controls page, or in HearthLoader.ini
+- Don't like F10? Change it on the Keybinds page, or in HearthLoader.ini
   under [UI] SettingsKey=F10.
 
 CONTROLLER
@@ -51,7 +65,7 @@ highlight moves through the tabs and settings. (Modders: you can drive it
 yourself with HearthMenuNav, see SDK\hearth_sdk.h.)
 
 KEYS
-The Controls page lists every mod's keys, plus the menu key. Click one, press
+The Keybinds page lists every mod's keys, plus the menu key. Click one, press
 the new key (Ctrl, Shift and Alt combos work) and it's saved straight away.
 Esc cancels, Backspace clears it. If that key was already taken by something
 else, that one loses it and the menu tells you which, so nothing ends up on
@@ -148,48 +162,22 @@ HearthLoader\Source in the SDK download. Build it with MinGW-w64 (see
 build.sh).
 
 CHANGES
-0.9.31
-- No more chimes. Messages from mods (and from Hearth itself) don't make a
-  sound anymore, ever, so the Sounds switch is gone from the "Hearth Loader"
-  page. The messages still show, same as before. The game's own sounds aren't
-  touched.
-- Under the hood: when a mod changes the game while it's running, Hearth now
-  makes sure no part of the game can trip over a half-made change, and checks
-  every change it makes. Nothing you'll see, just fewer ways for things to go
-  wrong. (Modders: see HOOKS.md in the SDK download.)
-- For modders: a screen can now be one the player has to answer - no close
-  cross, and Esc and F10 don't close it - and it can leave out its frame and
-  background. See the modding guide.
-- For modders: a new code patch service, for when a mod needs to change a few
-  bytes of the game's code rather than a call or a pointer. Hearth checks and
-  keeps track of those too, so no mod has to patch the game by itself anymore
-  (the Delve and Hearth Trader don't, from this version on). And there's room
-  for 4096 hooks now instead of 128.
-
-0.9.30
-- Smoother big screens. Hearth used to send a mod's whole picture to your
-  graphics card every single frame, even when nothing on it had changed. Now
-  it only does that when something actually changed, so things like Map
-  System's full map run a lot smoother. (Modders: see the canvas's new serial
-  number in SDK\hearth_sdk.h. Don't use it and nothing changes for you.)
-
-0.9.29
-- Mod screens can have their own look. They don't have to cover the whole
-  game anymore: a mod can make its screen smaller, let you see the game
-  through it, fade it in and out, or drop the title bar. The Delve's prayer
-  screen is the first one to use it.
-
-0.9.28
-- The Hearth Address Library. Mods ask Hearth for things in the game by name
-  instead of carrying fixed addresses, so after a game update I fix one table
-  instead of every mod. If a mod asks for something that isn't there, it sits
-  that one out and the log says why, instead of crashing your game.
-- Content packs. Folders in HearthLoader\Content can add new items (or swap
-  out game content) without touching any of the game's files.
-- Mods that carry other mods. If a mod has another one built in, Hearth won't
-  start a second copy of it.
-- No more accidental swings: clicking around in the F10 menu or a mod's full
-  screen (like a map) doesn't reach the game anymore.
+0.9.32
+- A nicer menu. Mods are now cards with a coloured strip that shows at a
+  glance what's running, what's off and what didn't start. Buttons, the
+  window frame and the scrollbars got a bit of polish too.
+- Tags. Mods can label themselves, and the Mods page can show just the mods
+  with one tag. Red Experimental and amber Early Access tell you how finished
+  a mod is. Hover a tag to see what it means.
+- Handy buttons: open the log or Hearth's folder from the Mods page, any mod's
+  folder from its page, and a mod's download page from its link buttons.
+- Clicking a mod's card on the Mods page opens its settings.
+- Mods carried inside another mod (like the ones in the Delve) show their own
+  version now, not the bigger mod's.
+- Accented letters show as their plain letter instead of a question mark.
+- Mod pages lost the little grey line next to their title.
+- For modders: tags, link buttons and versions for built-in mods. See part 4
+  and part 6 of the modding guide.
 
 LICENSE
 MIT, so do what you want with it. If you're able to improve on something

@@ -75,7 +75,7 @@ static void save_page(const Page *p)
 
 static int reg_page(const HearthPageV1 *pg)
 {
-    if (!pg || pg->size < sizeof(HearthPageV1) || pg->version != 1) return -1;
+    if (!pg || pg->size < offsetof(HearthPageV1, modVersion) || pg->version != 1) return -1;   /* 0.9.31: 0x40 (older SDK) or 0x48 */
     if (!id_ok(pg->id, 47) || pg->count < 1 || pg->count > SET_MAX || !pg->settings) return -1;
     AcquireSRWLockExclusive(&g_pagesLock);
     int slot = -1;
@@ -90,6 +90,9 @@ static int reg_page(const HearthPageV1 *pg)
     copy_text(p->title, 64, pg->title, pg->id);
     copy_text(p->subtitle, 64, pg->subtitle, pg->id);
     copy_text(p->owner, 64, g_loadingMod, L"");
+    p->modVer[0] = 0;                                            /* 0.9.31: the page's own version, if it sends one */
+    if (pg->size >= offsetof(HearthPageV1, modVersion) + sizeof(pg->modVersion) && pg->modVersion && pg->modVersion[0])
+        copy_text(p->modVer, 32, pg->modVersion, L"");
     p->count = pg->count;
     p->onApply = pg->onApply; p->user = pg->user;
     for (uint32_t i = 0; i < pg->count; i++) {

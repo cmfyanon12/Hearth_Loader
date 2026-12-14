@@ -12,6 +12,20 @@
  *                           Author=you
  *                           RequiredHearth=1
  *                           Depends=OtherModId,AnotherId   (optional)
+ *                           Tags=Experimental, Maps       (optional, Hearth 0.9.32+: your mod's labels in the
+ *                                 F10 menu's mod lists. Any text, split by commas;
+ *                                 up to 255 characters in all, 63 per tag. Players
+ *                                 can show only the mods with a tag. Two have their
+ *                                 own colour and meaning: "Experimental" (red) and
+ *                                 "Early Access" (amber); any other tag is shown
+ *                                 plain, with "a label from the mod's author" when
+ *                                 hovered. A long tag is cut short with "..." and
+ *                                 shown in full when hovered. Plain English letters
+ *                                 show best: accented letters show as their plain
+ *                                 letter, other scripts as "?". Save the file as
+ *                                 UTF-16 (Notepad: "UTF-16 LE") for accents.)
+ *                           NexusUrl=https://...           (optional, 0.9.32+: link buttons on the
+ *                           ModHoldUrl=https://...          mod's page in the F10 menu)
  *
  * Hearth calls the mod's exported HearthModInitialize once, on the game's main
  * thread, before any game code has run. Keep it short: register settings,
@@ -62,7 +76,7 @@ enum { HEARTH_BOOL = 1, HEARTH_INT = 2, HEARTH_FLOAT = 3, HEARTH_KEY = 4, HEARTH
 /* Tags can be joined with ';' before the rest of help2, e.g.
  * L"section:Added enemies;needs:CustomAdded" or L"needs:CustomAdded;choices:A|B|C"
  * (Hearth 0.9.9+; older versions show such a row as a plain slider). */
-/* HEARTH_KEY settings are key bindings. They appear in the menu's Controls tab
+/* HEARTH_KEY settings are key bindings. They appear in the menu's Keybinds tab
  * (not on the page itself), where the player clicks one and presses the new
  * key; the change is saved at once. A page with only key settings gets no tab
  * of its own. The value is  vk | (modifiers << 8)  - vk is a Windows
@@ -116,16 +130,20 @@ typedef struct {
 typedef void (*HearthApplyFn)(void *user, uint32_t page, const double *values, uint32_t count);
 
 typedef struct {
-    uint32_t               size;      /* sizeof(HearthPageV1) = 0x40 */
+    uint32_t               size;      /* sizeof(HearthPageV1) = 0x48 (0x40 before Hearth 0.9.32; both are accepted) */
     uint32_t               version;   /* 1 */
     const wchar_t         *id;        /* [A-Za-z0-9_-], up to 47 characters */
     const wchar_t         *title;     /* name in the window's list */
-    const wchar_t         *subtitle;
+    const wchar_t         *subtitle;  /* not shown from Hearth 0.9.32 (older ones show it beside the title) */
     uint32_t               count;     /* 1..64 */
     uint32_t               pad;
     const HearthSettingV1 *settings;
     HearthApplyFn          onApply;   /* optional: called after the player applies */
     void                  *user;
+    const wchar_t         *modVersion; /* Hearth 0.9.32+, optional: the version shown on this page's card in the
+                                          menu, e.g. L"1.0.4". Leave it NULL to show your .hearth.ini's Version.
+                                          Set it when your DLL carries other mods built in, so each of their
+                                          pages shows its own version. Older loaders ignore it. */
 } HearthPageV1;
 
 typedef struct {

@@ -11,6 +11,7 @@ ModInfo g_mods[MOD_MAX];
 int g_modCount;
 
 wchar_t g_iniPath[MAX_PATH];
+wchar_t g_logPath[MAX_PATH];
 static HANDLE g_logFile = INVALID_HANDLE_VALUE;
 static HANDLE g_console;
 static CRITICAL_SECTION g_logLock;
@@ -93,6 +94,7 @@ static void open_log(int keep)
                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     path[MAX_PATH - 1] = 0;
     g_logFile = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (g_logFile != INVALID_HANDLE_VALUE) wcscpy(g_logPath, path);
     if (g_logFile != INVALID_HANDLE_VALUE) { DWORD wr; WriteFile(g_logFile, "\xEF\xBB\xBF", 3, &wr, NULL); }
 }
 
@@ -186,6 +188,11 @@ static void scan_pattern(const wchar_t *suffix)
         GetPrivateProfileStringW(L"Mod", L"Author", L"", m->author, 64, m->ini);
         GetPrivateProfileStringW(L"Mod", L"Depends", L"", m->depends, 256, m->ini);
         GetPrivateProfileStringW(L"Mod", L"Replaces", L"", m->replaces, 256, m->ini);
+        GetPrivateProfileStringW(L"Mod", L"Tags", L"", m->tags, 256, m->ini);
+        GetPrivateProfileStringW(L"Mod", L"NexusUrl", L"", m->nexusUrl, 256, m->ini);
+#if !HEARTH_NEXUS
+        GetPrivateProfileStringW(L"Mod", L"ModHoldUrl", L"", m->modholdUrl, 256, m->ini);
+#endif
         m->requiredHearth = GetPrivateProfileIntW(L"Mod", L"RequiredHearth", 1, m->ini);
         m->requiredSdk = GetPrivateProfileIntW(L"Mod", L"RequiredSDK", 1, m->ini);
         m->requiredHooks = GetPrivateProfileIntW(L"Mod", L"RequiredHooks", 0, m->ini);
@@ -302,6 +309,11 @@ __declspec(dllexport) int HearthStart(const wchar_t *gameDir)
     hlog(L"[Hearth] Hearth Loader " HEARTH_VERSION L" (open source, MIT). Game: %ls", g_gameDir);
     addrlib_init();         /* the Address Library: game things by name, before any mod asks */
     content_init();         /* content packs (HearthLoader\\Content): hooked before the game opens its packages */
+#if HEARTH_NEXUS
+    hlog(L"[Hearth] CHECK ok: links - Nexus build (Nexus and GitHub buttons only).");
+#else
+    hlog(L"[Hearth] CHECK ok: links - full build (Nexus, ModHold and GitHub buttons).");
+#endif
     hlog(L"[Hearth] Mods: %ls", g_modsDir);
     hlog(L"[Hearth] Settings: %ls", g_cfgRoot);
     notify_init();          /* Hearth's own page (messages and font), before the mods' */

@@ -1,6 +1,6 @@
 /*
  * Hearth Loader - key bindings: key names, text <-> value, and the
- * "waiting for a key" state of the menu's Controls tab.
+ * "waiting for a key" state of the menu's Keybinds tab.
  * Copyright (c) 2026 ColtonDev. MIT License (see LICENSE).
  *
  * A key value is vk | (modifiers << 8), modifiers 1 = Ctrl, 2 = Shift, 4 = Alt;
@@ -70,7 +70,7 @@ int key_parse(const wchar_t *s, unsigned *value)
 }
 
 /* ---- waiting for a key ----
- * g_keyCapture is 1 while the Controls tab waits for a key. After the key is
+ * g_keyCapture is 1 while the Keybinds tab waits for a key. After the key is
  * taken, it stays "captured" until that key is let go, so neither the mods
  * nor Hearth's own menu key react to the press that was just bound. */
 volatile LONG g_keyCapture;

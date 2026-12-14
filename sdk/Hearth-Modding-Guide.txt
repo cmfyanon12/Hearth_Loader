@@ -28,7 +28,8 @@ the DLL next to it and calls one function in it: HearthModInitialize. From
 there your mod does whatever it likes: adds settings, shows messages, reads
 or changes the game.
 
-The player can switch your mod off in F10 -> Mods, like any other.
+The player can switch your mod off in F10 -> Mods, like any other, and click
+its card there to open its settings.
 
 
 2. WHAT YOU NEED
@@ -72,18 +73,56 @@ before you copy a new build in, or the copy fails.
   [Mod]
   Id=MyMod                  letters, digits, _ and - only. Must be unique.
   Name=My Mod               what players see in F10 -> Mods
-  Version=1.0.0
+  Version=1.0.0             shown next to your mod's name in F10 (see below)
   Author=your name
   RequiredHearth=1          the interface version you were built for (1 for now)
   Depends=OtherMod          optional: Ids of mods that must load first,
                             separated by commas
-
   Replaces=OtherMod         optional: Ids of mods yours has built in (part 12)
+  Tags=Experimental, Maps   optional: labels on your mod's card (see below)
+  NexusUrl=https://...      optional: link buttons on your mod's page in F10
+  ModHoldUrl=https://...    (see below)
 
 The file name (MyMod.hearth.ini) must match the DLL name (MyMod.dll).
 Mods load in alphabetical order of file name, except that Depends always
 loads the other mod first. If something it depends on is missing, your mod
 isn't loaded and the log says why.
+
+Version
+F10 shows it next to your mod's name: on its card in F10 -> Mods and in the
+list on the left. Change it every time you release, and use the same number
+in your own log lines, so a player's log and the menu agree. Any short text
+works (1.2.0, 0.9b); keep it short, as a long one squeezes the name. Each settings page or tab you
+add gets its own card in the list on the left, with this same version, unless
+the page gives its own (part 6, "Page versions").
+
+Tags (Hearth 0.9.32 and later)
+Short labels on your mod's card. Players can show only the mods with a tag
+(the "Show:" row in F10 -> Mods), and hovering a tag explains it.
+- Any text, separated by commas:   Tags=Experimental, Maps, Hard mode
+- Up to 255 characters in all, 63 per tag. A long tag is cut short with
+  "..." on the card and shown in full when hovered; lots of tags wrap onto
+  more lines.
+- Two tags have a colour and a meaning of their own:
+    Experimental    red     still being worked on: expect rough edges
+    Early Access    amber   playable, but still growing: things may change
+                            between versions
+  Spell them like that (capitals don't matter). Any other tag is shown
+  plain, with "a label from the mod's author" when hovered.
+- Tags show on your mod's own card only, not on the pages of mods built
+  into it (part 12).
+- The menu's font has plain English letters. Accented letters show as their
+  plain letter (an accented e shows as e), curly quotes and long dashes as straight ones, and
+  other alphabets as "?". For accents, save the .hearth.ini as UTF-16 (in
+  Notepad: Save as, Encoding "UTF-16 LE"). Windows doesn't read UTF-8 .ini
+  files correctly, and Notepad saves UTF-8 unless you change it.
+- Older Hearths ignore Tags.
+
+Links (Hearth 0.9.32 and later)
+NexusUrl= and ModHoldUrl= put "Nexus" and "ModHold" buttons on your mod's
+page in F10. They open the address in the player's web browser. Use your
+mod's own page, starting with https://. Leave a line out and there's no
+button for it. Hearth's Nexus download shows the Nexus button only.
 
 
 5. STARTING UP
@@ -147,7 +186,7 @@ The types:
   HEARTH_BOOL    an on/off switch (0 or 1)
   HEARTH_INT     a whole number slider
   HEARTH_FLOAT   a slider with decimals
-  HEARTH_KEY     a key binding. It shows in F10 -> Controls, not on your page.
+  HEARTH_KEY     a key binding. It shows in F10 -> Keybinds, not on your page.
                  Default: HEARTH_KEY_VALUE(VK_F7, 0), or with HEARTH_MOD_SHIFT
                  etc. for Shift+F7.
   HEARTH_BUTTON  a button. Each press adds 1 to its value: watch for the value
@@ -175,6 +214,24 @@ the moment the player changes something.
 
 A page can hold up to 64 settings. If you want more than one page, register
 more (each with its own id).
+
+The page's subtitle isn't shown from Hearth 0.9.32 (older Hearths show it
+beside the title). Keep it short, or leave it empty.
+
+Page versions (Hearth 0.9.32 and later)
+Each page gets a card in F10's list on the left, with a version: normally the
+Version in your .hearth.ini. If your DLL carries other mods built in (part
+12), give each of their pages its own version, so the player sees the right
+one:
+
+    HearthPageV1 page = { sizeof(HearthPageV1), 1, L"OtherMod", L"Other Mod",
+                          L"", S_COUNT, 0, g_defs, NULL, NULL };
+    page.modVersion = L"1.4.9";       /* the built-in mod's own version */
+
+Leave modVersion NULL otherwise. HearthPageV1 grew from 0x40 to 0x48 bytes
+for this. Hearth accepts both sizes, so mods built with an older
+hearth_sdk.h keep working, and a mod built with this one still works on
+older Hearths (they ignore modVersion).
 
 
 7. TALKING TO THE PLAYER
@@ -378,6 +435,17 @@ them switched off with "Off - built into <your mod's name>", and a message on
 screen tells the player which mods were left off and why. Nothing is deleted
 and the player's own on/off choices are not changed: when your mod is switched
 off, the others start again.
+
+Versions and tags for the mods you carry (Hearth 0.9.32 and later):
+- The pages your built-in copies add belong to your mod in F10: its state
+  ("Running") and its on/off switch. But each one shows the built-in mod's
+  version if you set the page's modVersion (part 6). Please set it: players
+  who only have your mod have no other way to see it.
+- Without modVersion, Hearth shows the version in that mod's own .hearth.ini
+  when it's installed too, and your mod's version when it isn't.
+- Your Tags show on your mod's own card only, not on the built-in pages.
+  Your own card is the page named after your mod (its Id or its Name); if
+  you have none, your first page.
 
 
 Questions, bugs or a mod to show off? Find Hearth Loader on ModHold.

@@ -15,7 +15,13 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEARTH_VERSION L"0.9.31"
+#define HEARTH_VERSION L"0.9.32"
+#define HEARTH_TAGS    L"Experimental, Early Access"   /* 0.9.31: the loader's own tags in the F10 menu */
+/* 0.9.31: which site this build is for. 0 = the GitHub/ModHold build (Nexus, ModHold and GitHub link buttons).
+   1 = the Nexus build: no ModHold button, and the word isn't in the DLL at all. "./build.sh nexus" sets it. */
+#ifndef HEARTH_NEXUS
+#define HEARTH_NEXUS 0
+#endif
 
 /* ---- logging (core.c) ---- */
 void hlog(const wchar_t *fmt, ...);
@@ -36,6 +42,7 @@ void settings_press(uint32_t handle, uint32_t index);
 typedef struct {
     int      used;
     wchar_t  id[48], title[64], subtitle[64], owner[64];
+    wchar_t  modVer[32];             /* 0.9.31: HearthPageV1.modVersion - the version for its card ("" = its mod's) */
     uint32_t count;
     uint32_t type[SET_MAX];
     wchar_t  sid[SET_MAX][32], label[SET_MAX][64], help[SET_MAX][256], btn[SET_MAX][32];
@@ -85,6 +92,7 @@ const void *panel_api(void);
 const wchar_t *settings_loading_mod(void);
 extern UINT g_settingsVk, g_settingsMods;
 extern wchar_t g_iniPath[MAX_PATH];                 /* HearthLoader.ini */
+extern wchar_t g_logPath[MAX_PATH];                 /* 0.9.31: this run's log file (empty if it couldn't be made) */
 /* keys.c */
 void key_text(unsigned value, wchar_t *out, int n);
 int  key_parse(const wchar_t *s, unsigned *value);
@@ -108,6 +116,8 @@ typedef struct {
     wchar_t depends[256];
     wchar_t replaces[256];            /* 0.9.26: [Mod] Replaces= - mods this one carries inside itself; they are not started while this one is on */
     wchar_t replacedBy[64];           /* 0.9.26: the id of the running mod that carries this one (so it was not started) */
+    wchar_t tags[256];                /* 0.9.31: [Mod] Tags= - the mod's own labels for the menu, any text, e.g. "Experimental, Early Access, Maps" */
+    wchar_t nexusUrl[256], modholdUrl[256];   /* 0.9.31: [Mod] NexusUrl= / ModHoldUrl= - its pages, for the menu's link buttons */
     int requiredSdk, requiredHooks, requiredCameraHooks, requiredHearth;
     int loaded, failed, offAtStart;   /* offAtStart: switched off (DisabledMods) when the game started */
     HMODULE module;

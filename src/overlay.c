@@ -463,7 +463,7 @@ static void tri(float ax, float ay, float bx, float by, float cx, float cy, Col 
     Vtx a = { ax, ay, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a }, b = { bx, by, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a }, d = { cx, cy, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a };
     g_v[g_vn++] = a; g_v[g_vn++] = b; g_v[g_vn++] = d;
 }
-static __attribute__((unused)) void disc(float cx, float cy, float r, Col c)
+static void disc(float cx, float cy, float r, Col c)
 {
     const int n = 20;
     for (int i = 0; i < n; i++) {
@@ -481,16 +481,146 @@ static void line(float x0, float y0, float x1, float y1, float t, Col c)
     tri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, c);
 }
 
+/* 0.9.31: dark parchment, a darker one (was dark brown, 0x17120E; first parchment 0x3A3122 was too light) - Colton's choice */
+static const uint32_t COL_PANEL = 0x2A2318, COL_PANEL2 = 0x342B1F, COL_GOLD = 0xB8925A, COL_GOLD_DIM = 0x7E6340,
+                      COL_TEXT = 0xECE0C4, COL_TEXT_DIM = 0xAE9E80, COL_ACCENT = 0xD9A441, COL_RED = 0xC0392B;
+/* ---- 0.9.31 look: shading, soft shadows and round shapes. These are all trimmed to the clip area, so nothing
+   pokes out of a scrolling list (tri/disc above are not trimmed). ---- */
+static Col col_lerp(Col a, Col b, float t) { Col c = { a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t }; return c; }
+static void vtx_push(float x, float y, Col c) { Vtx v = { x, y, g_whiteU, g_whiteV, c.r, c.g, c.b, c.a * g_alphaMul }; g_v[g_vn++] = v; }
+static void rect4(float x0, float y0, float x1, float y1, Col tl, Col tr, Col bl, Col br)   /* shaded corner to corner */
+{
+    if (x1 <= x0 || y1 <= y0) return;
+    float cx0 = fmaxf(x0, g_clipX0), cy0 = fmaxf(y0, g_clipY0), cx1 = fminf(x1, g_clipX1), cy1 = fminf(y1, g_clipY1);
+    if (cx1 <= cx0 || cy1 <= cy0 || g_vn + 6 > VMAX) return;
+    float u0 = (cx0 - x0) / (x1 - x0), u1 = (cx1 - x0) / (x1 - x0), v0 = (cy0 - y0) / (y1 - y0), v1 = (cy1 - y0) / (y1 - y0);
+    Col L0 = col_lerp(tl, bl, v0), R0 = col_lerp(tr, br, v0), L1 = col_lerp(tl, bl, v1), R1 = col_lerp(tr, br, v1);
+    Col a = col_lerp(L0, R0, u0), b = col_lerp(L0, R0, u1), d = col_lerp(L1, R1, u0), e = col_lerp(L1, R1, u1);
+    vtx_push(cx0, cy0, a); vtx_push(cx1, cy0, b); vtx_push(cx0, cy1, d);
+    vtx_push(cx1, cy0, b); vtx_push(cx1, cy1, e); vtx_push(cx0, cy1, d);
+}
+static void rect_v(float x0, float y0, float x1, float y1, Col top, Col bot) { rect4(x0, y0, x1, y1, top, top, bot, bot); }
+static void rect_h(float x0, float y0, float x1, float y1, Col left, Col right) { rect4(x0, y0, x1, y1, left, right, left, right); }
+static float clip_d(int e, float x, float y)   /* how far inside clip edge e a point is */
+{
+    return e == 0 ? x - g_clipX0 : e == 1 ? g_clipX1 - x : e == 2 ? y - g_clipY0 : g_clipY1 - y;
+}
+static void tri_c(float ax, float ay, float bx, float by, float cx, float cy, Col c)   /* a triangle trimmed to the clip area */
+{
+    float pt[10][2] = { { ax, ay }, { bx, by }, { cx, cy } }, q[10][2]; int n = 3;
+    for (int e = 0; e < 4 && n > 0; e++) {
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            const float *P = pt[i], *Q = pt[(i + 1) % n];
+            float dp = clip_d(e, P[0], P[1]), dq = clip_d(e, Q[0], Q[1]);
+            if (dp >= 0) { q[m][0] = P[0]; q[m][1] = P[1]; m++; }
+            if ((dp >= 0) != (dq >= 0)) { float t = dp / (dp - dq); q[m][0] = P[0] + (Q[0] - P[0]) * t; q[m][1] = P[1] + (Q[1] - P[1]) * t; m++; }
+        }
+        n = m; memcpy(pt, q, sizeof(float) * 2 * (size_t)m);
+    }
+    for (int i = 1; i + 1 < n; i++) {
+        if (g_vn + 3 > VMAX) return;
+        vtx_push(pt[0][0], pt[0][1], c); vtx_push(pt[i][0], pt[i][1], c); vtx_push(pt[i + 1][0], pt[i + 1][1], c);
+    }
+}
+static void arc_c(float cx, float cy, float r, float a0, float a1, Col c)   /* a filled slice of a circle, a0..a1 in turns */
+{
+    int n = (int)(24 * (a1 - a0)) + 2;
+    for (int i = 0; i < n; i++) {
+        float p0 = 6.2831853f * (a0 + (a1 - a0) * i / n), p1 = 6.2831853f * (a0 + (a1 - a0) * (i + 1) / n);
+        tri_c(cx, cy, cx + cosf(p0) * r, cy + sinf(p0) * r, cx + cosf(p1) * r, cy + sinf(p1) * r, c);
+    }
+}
+static void disc_c(float cx, float cy, float r, Col c) { arc_c(cx, cy, r, 0, 1, c); }
+static void pill_v(float x0, float y0, float x1, float y1, Col c)  /* round ends top/bottom */
+{
+    float r = (x1 - x0) / 2;
+    if (y1 - y0 <= 2 * r) { disc_c((x0 + x1) / 2, (y0 + y1) / 2, fminf(r, (y1 - y0) / 2), c); return; }
+    rect(x0, y0 + r, x1, y1 - r, c);
+    arc_c(x0 + r, y0 + r, r, 0.5f, 1.0f, c);
+    arc_c(x0 + r, y1 - r, r, 0.0f, 0.5f, c);
+}
+static void soft_shadow(float x0, float y0, float x1, float y1, float r, float a)   /* a soft dark edge around a box */
+{
+    const int n = 8;
+    for (int i = 0; i < n; i++) {
+        float d0 = r * i / n, d1 = r * (i + 1) / n, f = 1 - (float)i / n;
+        Col c = C(0x000000, a * f * f);
+        rect(x0 - d1, y0 - d1, x1 + d1, y0 - d0, c); rect(x0 - d1, y1 + d0, x1 + d1, y1 + d1, c);
+        rect(x0 - d1, y0 - d0, x0 - d0, y1 + d0, c); rect(x1 + d0, y0 - d0, x1 + d1, y1 + d0, c);
+    }
+}
+static void ring_gem(float cx, float cy, float r)   /* the little gold rings on the window's corners (as on the banners) */
+{
+    disc_c(cx, cy, r, C(0xB8925A, 1));
+    disc_c(cx, cy, r * 0.62f, C(0x1C1711, 1));
+    disc_c(cx, cy, r * 0.34f, C(0xD9B577, 1));
+}
+static void diamond(float cx, float cy, float r, Col c)
+{
+    tri_c(cx - r, cy, cx, cy - r, cx + r, cy, c);
+    tri_c(cx - r, cy, cx + r, cy, cx, cy + r, c);
+}
+static void divider(float x0, float x1, float y, float t, Col c)   /* a gold line fading out at both ends, a small diamond in the middle */
+{
+    float s = g_scale, mid = (x0 + x1) / 2, gap = 10 * s;
+    Col z = c; z.a = 0;
+    rect_h(x0, y, mid - gap, y + t, z, c);
+    rect_h(mid + gap, y, x1, y + t, c, z);
+    diamond(mid, y + t / 2, 4.5f * s, c);
+}
+static void inset_shade(float x0, float y0, float x1, float y1)   /* makes a box look set into the window */
+{
+    float s = g_scale;
+    rect_v(x0 + 1, y0 + 1, x1 - 1, fminf(y1 - 1, y0 + 1 + 8 * s), C(0x000000, 0.32f), C(0x000000, 0));
+    rect_h(x0 + 1, y0 + 1, fminf(x1 - 1, x0 + 1 + 5 * s), y1 - 1, C(0x000000, 0.20f), C(0x000000, 0));
+}
+/* a button's face: shaded top to bottom, lighter under the mouse, pushed in while held */
+static void button_face(float x0, float y0, float x1, float y1, int over, int down, int primary)
+{
+    float s = g_scale;
+    uint32_t t, b;
+    if (primary) { t = down ? 0xB7883A : over ? 0xF2C674 : 0xE2B055; b = down ? 0xDDAA52 : over ? 0xCC9946 : 0xB98A3B; }
+    else         { t = down ? 0x2B2319 : over ? 0x57493A : 0x47392B; b = down ? 0x3A3022 : over ? 0x413527 : 0x30271C; }
+    rect_v(x0, y0, x1, y1, C(t, 1), C(b, 1));
+    if (!down) rect(x0 + 1, y0 + 1, x1 - 1, y0 + 1 + fmaxf(1, 1 * s), C(0xFFF4D8, primary ? 0.25f : 0.08f));   /* light along the top */
+}
+/* the on/off switch (square, as Colton prefers) */
+static void draw_switch(float x0, float y0, float w, float h, int on, int over)
+{
+    float s = g_scale, x1 = x0 + w;
+    (void)over;
+    rect(x0, y0, x1, y0 + h, on ? C(0x8C6A2C, 1) : C(0x1E1912, 1));
+    frame(x0, y0, x1, y0 + h, 1, C(on ? COL_ACCENT : COL_GOLD_DIM, 1));
+    float kx = on ? x1 - h + 3 * s : x0 + 3 * s;
+    rect(kx, y0 + 3 * s, kx + h - 6 * s, y0 + h - 3 * s, on ? C(0xF5DEA0, 1) : C(0x8A7A62, 1));
+}
+
+/* 0.9.31: the menu's fonts have the plain English letters only. Accented letters (Latin-1) show as their plain
+   letter, curly quotes and long dashes as straight ones; anything else as '?'. */
+static int glyph_of(int c)
+{
+    static const char up[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPs", lo[] = "aaaaaaaceeeeiiiidnooooo/ouuuuypy";
+    if (c >= 32 && c <= 126) return c;
+    if (c >= 0xC0 && c <= 0xDF) return up[c - 0xC0];
+    if (c >= 0xE0 && c <= 0xFF) return lo[c - 0xE0];
+    if (c == 0xA0 || c == L'\t') return ' ';
+    if (c == 0x2018 || c == 0x2019 || c == 0x201A || c == 0xB4) return '\'';
+    if (c == 0x201C || c == 0x201D || c == 0x201E || c == 0xAB || c == 0xBB) return '"';
+    if (c == 0x2010 || c == 0x2011 || c == 0x2012 || c == 0x2013 || c == 0x2014 || c == 0x2015 || c == 0x2212) return '-';
+    if (c == 0x2026 || c == 0xB7 || c == 0x2022) return '.';
+    return '?';
+}
 static float text_w(int f, const wchar_t *s)
 {
     float w = 0;
-    for (; *s; s++) { int c = *s; if (c < 32 || c > 126) c = '?'; w += g_fonts[f].g[c - 32].adv; }
+    for (; *s; s++) { int c = glyph_of(*s); w += g_fonts[f].g[c - 32].adv; }
     return w;
 }
 static float text(int f, float x, float y, const wchar_t *s, Col col)
 {
     for (; *s; s++) {
-        int c = *s; if (c < 32 || c > 126) c = '?';
+        int c = glyph_of(*s);
         const Glyph *g = &g_fonts[f].g[c - 32];
         if (c != ' ') quad_uv(floorf(x), floorf(y), floorf(x) + g->w, floorf(y) + g->h, g->u0, g->v0, g->u1, g->v1, col);
         x += g->adv;
@@ -517,7 +647,7 @@ static float text_wrap(int f, float x, float y, float maxW, const wchar_t *s, Co
         float w = 0;
         const wchar_t *q = p;
         while (*q && *q != L'\n') {
-            int c = *q; if (c < 32 || c > 126) c = '?';
+            int c = glyph_of(*q);
             float cw = g_fonts[f].g[c - 32].adv;
             if (w + cw > maxW && q > lineStart) break;
             if (*q == L' ') lastSpace = q;
@@ -536,10 +666,8 @@ static float text_wrap(int f, float x, float y, float maxW, const wchar_t *s, Co
 }
 
 /* ---------------------------------------------------------------- the menu */
-static const uint32_t COL_PANEL = 0x17120E, COL_PANEL2 = 0x211A14, COL_GOLD = 0xB8925A, COL_GOLD_DIM = 0x6E5634,
-                      COL_TEXT = 0xECE0C4, COL_TEXT_DIM = 0xA8977A, COL_ACCENT = 0xD9A441, COL_RED = 0xC0392B;
 
-typedef struct { int kind, index; wchar_t label[96]; wchar_t ini[MAX_PATH]; } Tab;
+typedef struct { int kind, index; wchar_t label[96]; wchar_t ini[MAX_PATH]; wchar_t ver[32]; int mod, own; } Tab;   /* mod: g_mods index, -2 = Hearth itself, -1 = none; own: the mod's own card (shows its tags) */
 enum { TAB_INFO, TAB_PAGE, TAB_FILE, TAB_PANEL, TAB_KEYS };
 static Tab g_tabs[PAGE_MAX + PANEL_MAX + MOD_MAX + 2];
 static int g_tabN, g_tab;
@@ -548,7 +676,7 @@ static int g_valPage = -1, g_dirty, g_focusRow = -1, g_dragRow = -1;
 static wchar_t g_status[160];
 static ULONGLONG g_statusUntil;
 
-/* Controls tab: which key is waiting to be bound (page -1 = Hearth's menu key) */
+/* Keybinds tab: which key is waiting to be bound (page -1 = Hearth's menu key) */
 static volatile LONG g_capResult;    /* from the window: 0x10000 | value = bound, 0x20000 = cancelled */
 static int g_capPage = -2, g_capIndex, g_keysHover = -2, g_keysHoverIdx;
 
@@ -572,7 +700,7 @@ static void build_tabs(void)
     int oldKind = g_tabN > 0 && g_tab < g_tabN ? g_tabs[g_tab].kind : -1, oldIndex = oldKind >= 0 ? g_tabs[g_tab].index : -1;
     g_tabN = 0;
     Tab *t = &g_tabs[g_tabN++]; t->kind = TAB_INFO; wcscpy(t->label, L"Mods");
-    t = &g_tabs[g_tabN++]; t->kind = TAB_KEYS; wcscpy(t->label, L"Controls");
+    t = &g_tabs[g_tabN++]; t->kind = TAB_KEYS; wcscpy(t->label, L"Keybinds");
     AcquireSRWLockShared(&g_pagesLock);
     for (int i = 0; i < PAGE_MAX; i++) if (g_pages[i].used && page_has_other(&g_pages[i])) {
         t = &g_tabs[g_tabN++]; t->kind = TAB_PAGE; t->index = i; wcsncpy(t->label, g_pages[i].title, 95); t->label[95] = 0;
@@ -594,8 +722,45 @@ static void build_tabs(void)
         t = &g_tabs[g_tabN++]; t->kind = TAB_FILE; t->index = m; wcsncpy(t->label, g_mods[m].name, 95); t->label[95] = 0; wcscpy(t->ini, ini);
     }
     ReleaseSRWLockShared(&g_pagesLock);
-    int first = 2;                                     /* Mods, Controls */
+    int first = 2;                                     /* Mods, Keybinds */
     if (g_tabN > first && g_tabs[first].kind == TAB_PAGE && !wcscmp(g_tabs[first].label, L"Hearth Loader")) first++;
+    AcquireSRWLockShared(&g_pagesLock); AcquireSRWLockShared(&g_panelLock);
+    for (int i = 0; i < g_tabN; i++) {                 /* 0.9.31: the version under each mod's name in the sidebar */
+        Tab *tb = &g_tabs[i]; const wchar_t *owner = NULL, *pid = NULL;
+        tb->ver[0] = 0; tb->mod = -1;
+        if (tb->kind == TAB_PAGE) { owner = g_pages[tb->index].owner; pid = g_pages[tb->index].id; }
+        else if (tb->kind == TAB_PANEL) owner = g_panels[tb->index].owner;
+        else if (tb->kind == TAB_FILE) { wcsncpy(tb->ver, g_mods[tb->index].version, 31); tb->ver[31] = 0; tb->mod = tb->index; continue; }
+        else continue;
+        if (pid && !wcscmp(pid, L"HearthLoader")) { wcsncpy(tb->ver, HEARTH_VERSION, 31); tb->ver[31] = 0; tb->mod = -2; continue; }
+        /* 0.9.31: the card belongs to the mod that registered it (its state and tags); its version is, in order:
+           the version the page sent (HearthPageV1.modVersion), the version of the installed mod the page is named
+           after (a copy built into another mod - the Delve's Durability, say), else its mod's own version */
+        int om = -1, pm = -1;
+        for (int m = 0; m < g_modCount; m++) {
+            if (om < 0 && owner && owner[0] && !_wcsicmp(owner, g_mods[m].id)) om = m;
+            if (pm < 0 && pid && pid[0] && !_wcsicmp(pid, g_mods[m].id)) pm = m;
+        }
+        tb->mod = om >= 0 ? om : pm;
+        const wchar_t *v = tb->kind == TAB_PAGE && g_pages[tb->index].modVer[0] ? g_pages[tb->index].modVer
+                         : pm >= 0 ? g_mods[pm].version : om >= 0 ? g_mods[om].version : L"";
+        wcsncpy(tb->ver, v, 31); tb->ver[31] = 0;
+    }
+    ReleaseSRWLockShared(&g_panelLock); ReleaseSRWLockShared(&g_pagesLock);
+    /* 0.9.31: a mod's tags go on its own card only - not on the pages of mods built into it (the Delve's Durability,
+       Enemies, ...). Its own card: the page named after it (its id or its name), else its first card. */
+    for (int i = 0; i < g_tabN; i++) {
+        Tab *tb = &g_tabs[i]; tb->own = 0;
+        if (tb->mod < 0 || tb->mod >= g_modCount) continue;
+        const ModInfo *m = &g_mods[tb->mod];
+        if (tb->kind == TAB_FILE || !_wcsicmp(tb->label, m->name) || !_wcsicmp(tb->label, m->id)
+            || (tb->kind == TAB_PAGE && !_wcsicmp(g_pages[tb->index].id, m->id))) tb->own = 1;
+    }
+    for (int m = 0; m < g_modCount; m++) {
+        int has = 0, firstT = -1;
+        for (int i = 0; i < g_tabN; i++) if (g_tabs[i].mod == m) { if (g_tabs[i].own) has = 1; if (firstT < 0) firstT = i; }
+        if (!has && firstT >= 0) g_tabs[firstT].own = 1;
+    }
     if (g_tabN - first > 1) qsort(&g_tabs[first], (size_t)(g_tabN - first), sizeof(Tab), tab_cmp);
     if (oldKind >= 0)                                   /* keep the same tab selected */
         for (int i = 0; i < g_tabN; i++) if (g_tabs[i].kind == oldKind && (oldKind == TAB_INFO || oldKind == TAB_KEYS || g_tabs[i].index == oldIndex)) { g_tab = i; break; }
@@ -654,14 +819,244 @@ static int hit(const Input *in, float x0, float y0, float x1, float y1)
 
 static int button(const Input *in, float x0, float y0, float x1, float y1, const wchar_t *label, int primary, int enabled)
 {
-    int over = enabled && hit(in, x0, y0, x1, y1);
-    Col bg = !enabled ? C(COL_PANEL2, 0.6f) : primary ? C(over ? 0xE6B45A : COL_ACCENT, 1) : C(over ? 0x3A2E22 : 0x2A2119, 1);
-    rect(x0, y0, x1, y1, bg);
-    frame(x0, y0, x1, y1, 1, C(primary ? 0xF0C878 : COL_GOLD_DIM, enabled ? 1 : 0.4f));
-    float tw = text_w(F_BODY, label);
-    text(F_BODY, (x0 + x1 - tw) / 2, (y0 + y1 - g_fonts[F_BODY].lineH) / 2,
+    int over = enabled && hit(in, x0, y0, x1, y1), down = over && in->down;
+    if (!enabled) rect(x0, y0, x1, y1, C(COL_PANEL2, 0.6f));
+    else button_face(x0, y0, x1, y1, over, down, primary);
+    frame(x0, y0, x1, y1, 1, C(primary ? 0xF0C878 : over ? COL_GOLD : COL_GOLD_DIM, enabled ? 1 : 0.4f));
+    float tw = text_w(F_BODY, label), dy = down ? g_scale : 0;
+    text(F_BODY, (x0 + x1 - tw) / 2, (y0 + y1 - g_fonts[F_BODY].lineH) / 2 + dy,
          label, primary && enabled ? C(0x1A120A, 1) : C(COL_TEXT, enabled ? 1 : 0.4f));
     return over && in->pressed;
+}
+
+/* ---- 0.9.31: tags and folders ---------------------------------------------------------------- */
+/* tag i of a "A, B; C" list (trimmed); 0 when there is no tag i */
+static int tag_at(const wchar_t *tags, int i, wchar_t *out, int cap)
+{
+    int k = 0; const wchar_t *p = tags;
+    while (p && *p) {
+        while (*p == L' ' || *p == L'\t' || *p == L',' || *p == L';') p++;
+        if (!*p) break;
+        const wchar_t *e = p; while (*e && *e != L',' && *e != L';') e++;
+        const wchar_t *t = e; while (t > p && (t[-1] == L' ' || t[-1] == L'\t')) t--;
+        if (k == i) { int n = (int)(t - p); if (n > cap - 1) n = cap - 1; wmemcpy(out, p, (size_t)n); out[n] = 0; return n > 0; }
+        k++; p = e;
+    }
+    return 0;
+}
+/* a tag without the filter row's count, e.g. "Experimental (2)" -> "Experimental" */
+static void tag_base(const wchar_t *t, wchar_t *out, int cap)
+{
+    int n = (int)wcslen(t); if (n > cap - 1) n = cap - 1;
+    wmemcpy(out, t, (size_t)n); out[n] = 0;
+    if (n > 3 && out[n - 1] == L')') {
+        int k = n - 2; while (k > 0 && out[k] >= L'0' && out[k] <= L'9') k--;
+        if (k < n - 2 && k >= 1 && out[k] == L'(' && out[k - 1] == L' ') out[k - 1] = 0;
+    }
+}
+static int tag_is(const wchar_t *t, const wchar_t *name) { wchar_t b[96]; tag_base(t, b, 96); return !_wcsicmp(b, name); }
+static int tag_is_warning(const wchar_t *t) { return tag_is(t, L"Experimental"); }   /* red */
+static int tag_is_notice(const wchar_t *t)  { return tag_is(t, L"Early Access"); }   /* amber */
+static int mod_has_tag(const ModInfo *m, const wchar_t *tag)
+{
+    wchar_t t[64];
+    for (int i = 0; tag_at(m->tags, i, t, 64); i++) if (!_wcsicmp(t, tag)) return 1;
+    return 0;
+}
+/* 0.9.31: what each kind of tag means - shown as a tooltip over the chip */
+static const Input *g_tipIn;            /* this frame's input (set by draw_menu), for hovering chips */
+static wchar_t g_tip[240]; static float g_tipX, g_tipY;
+static const wchar_t *tag_desc(const wchar_t *t)
+{
+    static const struct { const wchar_t *tag, *desc; } k[] = {
+        { L"Experimental", L"Experimental: still being worked on. Expect rough edges, and things may change." },
+        { L"Early Access", L"Early Access: playable, but still growing. New parts are added over time, and things may change between versions." },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (tag_is(t, k[i].tag)) return k[i].desc;
+    return NULL;
+}
+static void tag_tip(const wchar_t *t, float x, float y1)
+{
+    const wchar_t *d = tag_desc(t);
+    wchar_t own[240];
+    if (!d) {                           /* a tag the loader doesn't know: the mod's author made it up (shown in full here) */
+        wchar_t base[96]; tag_base(t, base, 96);
+        _snwprintf(own, 239, L"%ls: a label from the mod's author.", base); own[239] = 0; d = own;
+    }
+    wcsncpy(g_tip, d, 239); g_tip[239] = 0; g_tipX = x; g_tipY = y1;
+}
+static void draw_tip(float W, float H)
+{
+    if (!g_tip[0]) return;
+    float s = g_scale, maxW = 340 * s, pad = 9 * s;
+    float tw = fminf(text_w(F_SMALL, g_tip), maxW), lines = 1;
+    if (text_w(F_SMALL, g_tip) > maxW) lines = ceilf(text_w(F_SMALL, g_tip) / maxW) + 1;
+    float w = tw + 2 * pad, h = lines * g_fonts[F_SMALL].lineH + 2 * pad;
+    float x = g_tipX, y = g_tipY + 6 * s;
+    if (x + w > W - 4 * s) x = W - 4 * s - w;
+    if (y + h > H - 4 * s) y = g_tipY - h - 30 * s;
+    if (x < 4 * s) x = 4 * s;
+    rect(x + 3 * s, y + 3 * s, x + w + 3 * s, y + h + 3 * s, C(0x000000, 0.35f));      /* shadow */
+    rect_v(x, y, x + w, y + h, C(0x2A2218, 0.97f), C(0x18130E, 0.97f));
+    frame(x, y, x + w, y + h, 1, C(COL_GOLD, 0.9f));
+    text_wrap(F_SMALL, x + pad, y + pad, tw + 1, g_tip, C(COL_TEXT, 1), 6);
+}
+
+/* one tag chip; returns its width. sel: drawn as picked (the filter row) */
+static float tag_chip_w(int f, const wchar_t *t, float maxW)   /* a chip's width: its text, but no more than maxW */
+{
+    float w = text_w(f, t) + 12 * g_scale;
+    return maxW > 0 && w > maxW ? maxW : w;
+}
+static float tag_chip(int f, float x, float y, const wchar_t *t, int sel, int over, float maxW)
+{
+    float s = g_scale, padX = 6 * s, h = g_fonts[f].lineH + 2 * s, w = tag_chip_w(f, t, maxW);
+    int warn = tag_is_warning(t), note = !warn && tag_is_notice(t);
+    uint32_t bg;
+    uint32_t bd = warn ? 0xC0633F : note ? 0xC9993A : sel ? COL_ACCENT : COL_GOLD_DIM;
+    if (g_tipIn && hit(g_tipIn, x, y, x + w, y + h)) { over = 1; tag_tip(t, g_tipIn->mx, y + h); }
+    if (warn)      bg = sel ? 0x8A3A26 : over ? 0x5E2B1F : 0x4A2219;
+    else if (note) bg = sel ? 0x7A5C22 : over ? 0x54411C : 0x3E3016;
+    else           bg = sel ? 0x4A3E2B : over ? 0x3A3124 : 0x262017;
+    float a = (warn || note) && !sel && !over ? 0.62f : 1;    /* 0.9.31: the two tags are a bit see-through (solid when hovered or picked) */
+    rect(x, y, x + w, y + h, C(bg, a * (warn || note ? 0.85f : 1)));
+    frame(x, y, x + w, y + h, 1, C(bd, (sel || warn || note || over ? 1 : 0.7f) * a));
+    text_fit(f, x + padX, y + 1 * s, w - 2 * padX + 1, t, C(warn ? 0xF0A080 : note ? 0xF0CF7C : sel ? COL_TEXT : COL_TEXT_DIM, a < 1 ? 0.8f : 1));
+    return w;
+}
+/* 0.9.31: a mod's tags, wrapping onto more lines when they don't fit before maxX (never dropped) */
+static float tag_step(int f) { return g_fonts[f].lineH + 2 * g_scale + 4 * g_scale; }   /* one line of chips */
+static int tag_lines(int f, float width, const wchar_t *tags)    /* how many lines the tags need in this width (0: none) */
+{
+    float s = g_scale, x = 0; int lines = 0; wchar_t t[64];
+    for (int i = 0; tag_at(tags, i, t, 64); i++) {
+        float w = tag_chip_w(f, t, width);
+        if (!lines) lines = 1;
+        else if (x > 0 && x + w > width) { lines++; x = 0; }
+        x += w + 5 * s;
+    }
+    return lines;
+}
+static int tag_row(int f, float x, float y, float maxX, const wchar_t *tags)   /* returns the lines used */
+{
+    float s = g_scale, x0 = x; int lines = 0; wchar_t t[64];
+    for (int i = 0; tag_at(tags, i, t, 64); i++) {
+        float w = tag_chip_w(f, t, maxX - x0);
+        if (!lines) lines = 1;
+        else if (x > x0 && x + w > maxX) { lines++; x = x0; y += tag_step(f); }
+        x += tag_chip(f, x, y, t, 0, 0, maxX - x0) + 5 * s;
+    }
+    return lines;
+}
+/* the mod's own folder (HearthLoader\Config\<id> - its settings and data); if it has none, the Mods folder with its DLL picked */
+static void open_mod_folder(int m)
+{
+    if (m < 0 || m >= g_modCount) return;
+    wchar_t dir[MAX_PATH]; _snwprintf(dir, MAX_PATH - 1, L"%ls\\%ls", g_cfgRoot, g_mods[m].id); dir[MAX_PATH - 1] = 0;
+    DWORD a = GetFileAttributesW(dir);
+    if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY)) {
+        ShellExecuteW(NULL, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
+        set_status(L"Opened its folder (its settings and data).");
+    } else {
+        wchar_t arg[MAX_PATH + 16]; _snwprintf(arg, MAX_PATH + 15, L"/select,\"%ls\"", g_mods[m].dll); arg[MAX_PATH + 15] = 0;
+        ShellExecuteW(NULL, L"open", L"explorer.exe", arg, NULL, SW_SHOWNORMAL);
+        set_status(L"It has no folder of its own yet - opened the Mods folder instead.");
+    }
+}
+static void open_hearth_log(void)
+{
+    if (g_logPath[0]) { ShellExecuteW(NULL, L"open", L"notepad.exe", g_logPath, NULL, SW_SHOWNORMAL); set_status(L"Opened this run's log."); }
+    else set_status(L"There's no log file for this run.");
+}
+static void open_hearth_folder(void)
+{
+    ShellExecuteW(NULL, L"open", g_hearthDir, NULL, NULL, SW_SHOWNORMAL);
+    set_status(L"Opened Hearth's folder (Config, Logs and Mods).");
+}
+/* 0.9.31: links. ColtonDev's mods link to his pages unless a mod names its own ([Mod] NexusUrl= / ModHoldUrl=). */
+#define HEARTH_GITHUB_URL  L"https://github.com/cmfyanon12/Hearth_Loader"
+#define COLTON_NEXUS_URL   L"https://www.nexusmods.com/profile/ColtonDev/mods?gameId=3497"
+#if !HEARTH_NEXUS
+#define COLTON_MODHOLD_URL L"https://modholdmods.com/g/exanima/mods"
+#endif
+static void open_url(const wchar_t *url)
+{
+    if (!url || wcsncmp(url, L"https://", 8)) { set_status(L"That link isn't a web address."); return; }
+    ShellExecuteW(NULL, L"open", url, NULL, NULL, SW_SHOWNORMAL);
+    set_status(L"Opened in your web browser.");
+}
+static const wchar_t *mod_link(const ModInfo *m, int nexus)
+{
+#if HEARTH_NEXUS
+    if (!nexus) return NULL;                       /* the Nexus build has no ModHold button */
+    if (m->nexusUrl[0]) return m->nexusUrl;
+    if (!_wcsicmp(m->author, L"ColtonDev")) return COLTON_NEXUS_URL;
+    return NULL;
+#else
+    const wchar_t *own = nexus ? m->nexusUrl : m->modholdUrl;
+    if (own[0]) return own;
+    if (!_wcsicmp(m->author, L"ColtonDev")) return nexus ? COLTON_NEXUS_URL : COLTON_MODHOLD_URL;
+    return NULL;
+#endif
+}
+/* GitHub's cat, simplified: a light disc with the cat's head, ears and tail in the button's colour */
+static void github_icon(float cx, float cy, float r, uint32_t bgCol)
+{
+    disc(cx, cy, r, C(COL_TEXT, 1));
+    Col d = C(bgCol, 1);
+    disc(cx, cy - 0.05f * r, 0.50f * r, d);                                              /* head */
+    tri(cx - 0.48f * r, cy - 0.20f * r, cx - 0.42f * r, cy - 0.66f * r, cx - 0.12f * r, cy - 0.42f * r, d);   /* ears */
+    tri(cx + 0.48f * r, cy - 0.20f * r, cx + 0.42f * r, cy - 0.66f * r, cx + 0.12f * r, cy - 0.42f * r, d);
+    rect(cx - 0.20f * r, cy + 0.30f * r, cx + 0.20f * r, cy + 0.92f * r, d);             /* neck */
+    line(cx - 0.20f * r, cy + 0.55f * r, cx - 0.62f * r, cy + 0.40f * r, 0.12f * r, d);  /* tail */
+}
+
+/* a small button at the right end of a page's title line; returns 1 when clicked */
+static int head_button_ex(const Input *in, float *xRight, float y, const wchar_t *label, int icon)
+{
+    float s = g_scale, h = g_fonts[F_HEAD].lineH - 2 * s, iw = icon ? h * 0.62f + 6 * s : 0;
+    float w = text_w(F_SMALL, label) + 24 * s + iw;
+    float x1 = *xRight, x0 = x1 - w;
+    int over = hit(in, x0, y, x1, y + h), down = over && in->down;
+    uint32_t bg = down ? 0x332A1E : over ? 0x4C4130 : 0x3B3022;          /* the face's middle colour (the icon's cut-outs) */
+    button_face(x0, y, x1, y + h, over, down, 0);
+    frame(x0, y, x1, y + h, 1, C(over ? COL_GOLD : COL_GOLD_DIM, 1));
+    float dy = down ? s : 0;
+    if (icon == 1) github_icon(x0 + 12 * s + h * 0.31f, y + h / 2 + dy, h * 0.31f, bg);
+    text(F_SMALL, x0 + 12 * s + iw, y + (h - g_fonts[F_SMALL].lineH) / 2 + dy, label, C(COL_TEXT, 1));
+    *xRight = x0 - 8 * s;
+    return over && in->pressed;
+}
+static int head_button(const Input *in, float *xRight, float y, const wchar_t *label) { return head_button_ex(in, xRight, y, label, 0); }
+/* a mod's link buttons (left of the others on its title line) */
+static void mod_link_buttons(const Input *in, float *xr, float y, int mi)
+{
+    if (mi < 0 || mi >= g_modCount) return;
+    const wchar_t *nx = mod_link(&g_mods[mi], 1);
+    if (nx && head_button(in, xr, y, L"Nexus")) open_url(nx);
+#if !HEARTH_NEXUS
+    const wchar_t *mh = mod_link(&g_mods[mi], 0);
+    if (mh && head_button(in, xr, y, L"ModHold")) open_url(mh);
+#endif
+}
+
+/* 0.9.31: mod cards (the sidebar and the Mods tab) - a parchment card with a thin gold edge; mods get a strip down the
+   left in their state's colour (running, off, didn't start). sel: picked (brighter edge); over: under the mouse. */
+static uint32_t mod_state_col(const ModInfo *m)
+{
+    if (m->loaded) return mod_wanted_on(m->id) ? 0x7DA85B : COL_ACCENT;   /* running / off after restart */
+    if (m->replacedBy[0] || m->offAtStart) return 0x5E5444;               /* off */
+    return COL_RED;                                                       /* didn't start */
+}
+static void mod_card(float x0, float y0, float x1, float y1, int sel, int over, int stripe, uint32_t stripeCol)
+{
+    float s = g_scale;
+    if (sel) for (int k = 1; k <= 3; k++)                                                    /* a soft gold glow round the picked card */
+        frame(x0 - k * s, y0 - k * s, x1 + k * s, y1 + k * s, s, C(COL_GOLD, 0.16f / k));
+    rect_v(x0, y0, x1, y1, C(sel ? 0x43382A : over ? 0x352C20 : 0x2B241A, 1), C(sel ? 0x33291D : over ? 0x292118 : 0x201A13, 1));
+    rect(x0 + 1, y0 + 1, x1 - 1, y0 + 2 * s, C(0xFFF0D0, sel ? 0.08f : 0.04f));           /* a faint light along the top */
+    frame(x0, y0, x1, y1, sel ? fmaxf(1.5f, 1.5f * s) : 1, C(sel ? COL_GOLD : COL_GOLD_DIM, sel ? 1 : over ? 0.8f : 0.5f));
+    if (stripe) rect_v(x0 + 1, y0 + 1, x0 + 4 * s, y1 - 1, C(stripeCol, sel ? 1 : 0.9f), C(stripeCol, sel ? 0.75f : 0.6f));
 }
 
 static void apply_page(void)
@@ -755,7 +1150,7 @@ static int ui_choice_fn(HearthUiCtx *c, const wchar_t *const *opts, int count, i
     for (int i = 0; i < count; i++) {
         float a = x + seg * i, b = x + seg * (i + 1) - (i < count - 1 ? 4 * s : 0);
         int on = *sel == i, over = hit(c->in, a, y, b, y + h);
-        rect(a, y, b, y + h, on ? C(0x3A2C1C, 1) : over ? C(0x261D15, 1) : C(0x1C1611, 1));
+        rect(a, y, b, y + h, on ? C(0x4A3E2B, 1) : over ? C(0x3A3124, 1) : C(0x262017, 1));
         frame(a, y, b, y + h, 1, C(on ? COL_ACCENT : COL_GOLD_DIM, 1));
         text_fit(F_SMALL, a + 10 * s, y + (h - g_fonts[F_SMALL].lineH) / 2, b - a - 20 * s, opts[i], on ? C(COL_TEXT, 1) : C(COL_TEXT_DIM, 1));
         if (over && c->in->pressed && !on) { *sel = i; changed = 1; }
@@ -786,7 +1181,7 @@ static int ui_search_fn(HearthUiCtx *c, wchar_t *buf, int cap, const wchar_t *pl
             else if (k >= 32 && k < 0xE000 && (int)n < cap - 1) { buf[n] = (wchar_t)k; buf[n + 1] = 0; changed = 1; }
         }
     }
-    rect(x, y, x + w, y + h, C(0x0F0B08, 1));
+    rect(x, y, x + w, y + h, C(0x1E1912, 1));
     frame(x, y, x + w, y + h, 1, C(COL_ACCENT, 1));
     float ty = y + (h - g_fonts[F_BODY].lineH) / 2;
     if (buf[0]) {
@@ -807,7 +1202,7 @@ static int ui_list_fn(HearthUiCtx *c, int rows, HearthRowTextFn rowText, void *u
     float h = c->y1 - y - spaceBelow * s;
     if (h < 60 * s) h = 60 * s;
     c->rowY = y; c->rowH = h; c->lineX = c->x1; c->sameLine = 0; c->y = y + h + 8 * s;
-    rect(x, y, x + w, y + h, C(0x0F0B08, 0.95f));
+    rect(x, y, x + w, y + h, C(0x1E1912, 0.95f));
     frame(x, y, x + w, y + h, 1, C(COL_GOLD_DIM, 0.9f));
     float rh = g_fonts[F_BODY].lineH + 10 * s, inner = h - 8 * s;
     int visible = (int)(inner / rh); if (visible < 1) visible = 1;
@@ -856,8 +1251,8 @@ static int ui_list_fn(HearthUiCtx *c, int rows, HearthRowTextFn rowText, void *u
     for (int r = *scroll; r < rows && r - *scroll < visible; r++) {
         float ry0 = y + 4 * s + (r - *scroll) * rh, ry1 = ry0 + rh;
         int over = hit(c->in, x, ry0, x + w - sbW, ry1);
-        if (r == *sel) { rect(x + 4 * s, ry0, x + w - 4 * s - sbW, ry1, C(0x3A2C1C, 1)); rect(x + 4 * s, ry0, x + 7 * s, ry1, C(COL_ACCENT, 1)); }
-        else if (over) rect(x + 4 * s, ry0, x + w - 4 * s - sbW, ry1, C(0x221A13, 1));
+        if (r == *sel) { rect(x + 4 * s, ry0, x + w - 4 * s - sbW, ry1, C(0x4A3E2B, 1)); rect(x + 4 * s, ry0, x + 7 * s, ry1, C(COL_ACCENT, 1)); }
+        else if (over) rect(x + 4 * s, ry0, x + w - 4 * s - sbW, ry1, C(0x372F22, 1));
         const wchar_t *t = rowText(user, r);
         if (t) text_fit(F_BODY, x + 14 * s, ry0 + (rh - g_fonts[F_BODY].lineH) / 2, w - 28 * s - sbW, t, r == *sel ? C(COL_TEXT, 1) : C(0xD8CCB0, 1));
         if (over && c->in->pressed) {
@@ -868,7 +1263,7 @@ static int ui_list_fn(HearthUiCtx *c, int rows, HearthRowTextFn rowText, void *u
     }
     if (sbW > 0) {
         float tx0 = x + w - sbW - 2 * s, tx1 = x + w - 3 * s, th = h - 8 * s;
-        rect(tx0, y + 4 * s, tx1, y + 4 * s + th, C(0x2A2119, 1));
+        rect(tx0, y + 4 * s, tx1, y + 4 * s + th, C(0x3D3326, 1));
         float f0 = (float)*scroll / rows, f1 = (float)(*scroll + visible) / rows;
         rect(tx0, y + 4 * s + th * f0, tx1, y + 4 * s + th * f1, C(COL_GOLD_DIM, 1));
         if (c->in->down && hit(c->in, tx0 - 4 * s, y, tx1 + 4 * s, y + h)) {
@@ -921,11 +1316,11 @@ static int ui_slider_fn(HearthUiCtx *c, const wchar_t *label, double *v, double 
     if (nv > mx) nv = mx;
     *v = nv;
     float f = (float)((nv - mn) / (mx - mn));
-    rect(t0, mid - 2 * s, t1, mid + 2 * s, C(0x3A3026, 1));
+    rect(t0, mid - 2 * s, t1, mid + 2 * s, C(0x4A4033, 1));
     rect(t0, mid - 2 * s, t0 + (t1 - t0) * f, mid + 2 * s, C(COL_ACCENT, 1));
     float kx = t0 + (t1 - t0) * f;
     rect(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, C(0xF5DEA0, 1));
-    frame(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, 1, C(0x5A4426, 1));
+    frame(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, 1, C(0x3A2E1E, 1));
     wchar_t val[48];
     _snwprintf(val, 47, fmt && fmt[0] ? fmt : L"%.2f", nv); val[47] = 0;
     text_fit(F_BODY, x + w - valW + 4 * s, mid - g_fonts[F_BODY].lineH / 2.f, valW - 4 * s, val, C(nv != old ? COL_ACCENT : COL_TEXT, 1));
@@ -943,7 +1338,7 @@ static int ui_canvas_fn(HearthUiCtx *c, const uint32_t *px, int pw, int ph, int 
     c->rowY = y; c->rowH = h; c->lineX = c->x1; c->sameLine = 0; c->y = y + h + 8 * s;
     const Input *in = c->in;
     int me = c->nCanvas++;
-    if (!g_clearCanvas) rect(x, y, x + w, y + h, C(0x0F0B08, 1));   /* 0.9.29: a HEARTH_SCREEN_CLEAR_CANVAS screen - none */
+    if (!g_clearCanvas) rect(x, y, x + w, y + h, C(0x1E1912, 1));   /* 0.9.29: a HEARTH_SCREEN_CLEAR_CANVAS screen - none */
     if (px && pw > 0 && ph > 0 && pw <= 4096 && ph <= 4096 && g_canvasN < CANVAS_MAX && g_segN + 2 <= SEG_MAX) {
         int slot = g_canvasN++;
         GLuint *t = &g_canvasTex[slot];
@@ -1089,12 +1484,13 @@ static float scroll_area(const Input *in, float x0, float y0, float x1, float y1
         if (*scroll < 0) *scroll = 0;
         ty = y0 + (viewH - th) * (*scroll / maxS);
     }
-    rect(bx0, y0, x1, y1, C(0x0F0B08, 0.9f));
-    rect(bx0 + 2 * s, ty, x1 - 2 * s, ty + th, C(g_sbDrag == scroll ? COL_ACCENT : COL_GOLD_DIM, 1));
+    int overThumb = hit(in, bx0 - 4 * s, ty, x1, ty + th);
+    pill_v(bx0 + 1.5f * s, y0, x1 - 1.5f * s, y1, C(0x16120D, 0.9f));                    /* the track */
+    pill_v(bx0 + 2.5f * s, ty + 1 * s, x1 - 2.5f * s, ty + th - 1 * s, C(g_sbDrag == scroll ? COL_ACCENT : overThumb ? COL_GOLD : COL_GOLD_DIM, 1));
     return bw + 8 * s;
 }
 
-/* ---- Controls tab: every key binding in one place ---- */
+/* ---- Keybinds tab (was "Controls" before 0.9.32): every key binding in one place ---- */
 typedef struct { int page, idx; } KeyRef;   /* page -1 = Hearth's menu key; idx -1 = group heading */
 
 static unsigned keyref_value(KeyRef k) { return k.page < 0 ? key_menu_value() : (unsigned)g_pages[k.page].val[k.idx]; }
@@ -1173,7 +1569,7 @@ static void draw_keys(const Input *inp, float rx0, float ry0, float rx1, float r
         in.pressed = 0;
     }
     float y = ry0;
-    text(F_HEAD, rx0, y, L"Controls", C(COL_TEXT, 1)); y += g_fonts[F_HEAD].lineH + 4 * s;
+    text(F_HEAD, rx0, y, L"Keybinds", C(COL_TEXT, 1)); y += g_fonts[F_HEAD].lineH + 4 * s;
     text_fit(F_SMALL, rx0, y, rx1 - rx0, L"Click a key, then press the new one (Ctrl, Shift and Alt can be held). Esc cancels, Backspace clears.", C(COL_TEXT_DIM, 1));
     y += g_fonts[F_SMALL].lineH + 10 * s;
 
@@ -1242,7 +1638,7 @@ static void draw_keys(const Input *inp, float rx0, float ry0, float rx1, float r
         if (y1 < vy0 || y0 > vy1) continue;
         int capturing = g_capPage == k.page && g_capIndex == k.idx && g_capPage >= -1;
         int over = inView && hit(&in, rx0, y0, xe, y1);
-        if (over || capturing) rect(rx0, y0, xe, y1, C(capturing ? 0x2A2018 : 0x201812, 1));
+        if (over || capturing) rect(rx0, y0, xe, y1, C(capturing ? 0x41362A : 0x352D21, 1));
         if (i == navRow) frame(rx0, y0, xe, y1, 2 * s, C(0xF0C060, 1));
         if (over) { g_keysHover = k.page; g_keysHoverIdx = k.idx; }
         const wchar_t *label = k.page < 0 ? L"Open/close this menu" : g_pages[k.page].label[k.idx];
@@ -1256,7 +1652,7 @@ static void draw_keys(const Input *inp, float rx0, float ry0, float rx1, float r
         }
         float bx1 = xe - 8 * s, bx0 = bx1 - boxW, by0 = mid - 15 * s, by1 = mid + 15 * s;
         int overBox = inView && hit(&in, bx0, by0, bx1, by1);
-        rect(bx0, by0, bx1, by1, C(capturing ? 0x3A2C1C : overBox ? 0x3A2E22 : 0x2A2119, 1));
+        rect(bx0, by0, bx1, by1, C(capturing ? 0x4A3E2B : overBox ? 0x4C4130 : 0x3D3326, 1));
         frame(bx0, by0, bx1, by1, capturing ? 2 * s : 1, C(capturing ? COL_ACCENT : COL_GOLD_DIM, 1));
         wchar_t kt[48];
         if (capturing) wcscpy(kt, L"Press a key...");
@@ -1441,9 +1837,10 @@ static void panel_body(Panel *pn, int idx, const Input *in, float rx0, float ry0
 static void close_cross(const Input *in, float cx1, float cy0, float cs, int *pressed)
 {
     float s = g_scale;
-    int over = hit(in, cx1 - cs, cy0, cx1, cy0 + cs);
-    rect(cx1 - cs, cy0, cx1, cy0 + cs, C(over ? 0x5A2A20 : 0x2A2119, 1));
-    frame(cx1 - cs, cy0, cx1, cy0 + cs, 1, C(COL_GOLD_DIM, 1));
+    int over = hit(in, cx1 - cs, cy0, cx1, cy0 + cs), down = over && in->down;
+    if (over) rect_v(cx1 - cs, cy0, cx1, cy0 + cs, C(down ? 0x5E2519 : 0x8E3D2D, 1), C(down ? 0x7A3427 : 0x672B1F, 1));   /* red under the mouse */
+    else button_face(cx1 - cs, cy0, cx1, cy0 + cs, 0, 0, 0);
+    frame(cx1 - cs, cy0, cx1, cy0 + cs, 1, C(over ? 0xD27A5E : COL_GOLD_DIM, 1));
     float m = 9 * s;
     line(cx1 - cs + m, cy0 + m, cx1 - m, cy0 + cs - m, 2.2f * s, C(COL_TEXT, 1));
     line(cx1 - cs + m, cy0 + cs - m, cx1 - m, cy0 + m, 2.2f * s, C(COL_TEXT, 1));
@@ -1520,18 +1917,34 @@ static void nav_frame(const Input *in)
     }
 }
 
+/* 0.9.31 look: how long the menu takes to build each frame - logged once, after 300 frames with the menu open */
+static void menu_perf(double ms, int verts)
+{
+    static int n; static double sum, worst; static int vmax;
+    if (n < 0) return;
+    sum += ms; if (ms > worst) worst = ms; if (verts > vmax) vmax = verts;
+    if (++n >= 300) {
+        hlog(L"[Menu] CHECK %ls: building the menu takes %.2f ms a frame on average (worst %.2f ms), %d points drawn.",
+             sum / n < 2.0 ? L"ok" : L"SLOW", sum / n, worst, vmax);
+        n = -1;
+    }
+}
 static void draw_menu(float W, float H, const Input *in)
 {
     float s = g_scale;
+    g_tipIn = in; g_tip[0] = 0;
     nav_frame(in);
     InterlockedExchange(&g_textTyping, 0);     /* a panel with a text box sets it again below */
     /* dim the game */
     rect(0, 0, W, H, C(0x000000, 0.45f));
     float pw = fminf(1180 * s, W - 40), ph = fminf(760 * s, H - 40);
     float px = floorf((W - pw) / 2), py = floorf((H - ph) / 2);
-    rect(px, py, px + pw, py + ph, C(COL_PANEL, 0.97f));
+    soft_shadow(px, py, px + pw, py + ph, 26 * s, 0.45f);                                   /* 0.9.31 look */
+    rect_v(px, py, px + pw, py + ph, C(0x302719, 0.97f), C(0x221C13, 0.97f));
     frame(px, py, px + pw, py + ph, fmaxf(2, 2 * s), C(COL_GOLD, 1));
     frame(px + 6 * s, py + 6 * s, px + pw - 6 * s, py + ph - 6 * s, 1, C(COL_GOLD_DIM, 0.8f));
+    ring_gem(px + 1, py + 1, 6 * s); ring_gem(px + pw - 1, py + 1, 6 * s);
+    ring_gem(px + 1, py + ph - 1, 6 * s); ring_gem(px + pw - 1, py + ph - 1, 6 * s);
     float pad = 22 * s;
     /* header */
     float hy = py + pad;
@@ -1540,49 +1953,72 @@ static void draw_menu(float W, float H, const Input *in)
     text(F_TITLE, px + pad, hy + g_fonts[F_SMALL].lineH + 2 * s, L"Mod settings", C(COL_TEXT, 1));
     /* close cross */
     float cs = 30 * s, cx1 = px + pw - pad, cy0 = hy;
-    int overX = hit(in, cx1 - cs, cy0, cx1, cy0 + cs);
-    rect(cx1 - cs, cy0, cx1, cy0 + cs, C(overX ? 0x5A2A20 : 0x2A2119, 1));
-    frame(cx1 - cs, cy0, cx1, cy0 + cs, 1, C(COL_GOLD_DIM, 1));
-    {
-        float m = 9 * s;
-        line(cx1 - cs + m, cy0 + m, cx1 - m, cy0 + cs - m, 2.2f * s, C(COL_TEXT, 1));
-        line(cx1 - cs + m, cy0 + cs - m, cx1 - m, cy0 + m, 2.2f * s, C(COL_TEXT, 1));
-    }
-    if (overX && in->pressed) { InterlockedExchange(&g_menuOpen, 0); return; }
+    int pressX = 0;
+    close_cross(in, cx1, cy0, cs, &pressX);
+    if (pressX) { InterlockedExchange(&g_menuOpen, 0); return; }
     float top = hy + g_fonts[F_SMALL].lineH + g_fonts[F_TITLE].lineH + 18 * s;
-    rect(px + pad, top - 8 * s, px + pw - pad, top - 7 * s, C(COL_GOLD_DIM, 1));
+    divider(px + pad, px + pw - pad, top - 8 * s, fmaxf(1, s), C(COL_GOLD_DIM, 1));
 
     /* footer: help box + buttons */
     float footH = 132 * s, fy = py + ph - pad - footH;
     float bw = 130 * s, bh = 38 * s, by = py + ph - pad - bh;
     /* left: tabs */
     float lx0 = px + pad, lx1 = lx0 + 270 * s, ly0 = top, ly1 = fy - 12 * s;
-    rect(lx0, ly0, lx1, ly1, C(0x0F0B08, 0.9f));
+    rect(lx0, ly0, lx1, ly1, C(0x1E1912, 0.9f));
+    inset_shade(lx0, ly0, lx1, ly1);
     frame(lx0, ly0, lx1, ly1, 1, C(COL_GOLD_DIM, 0.8f));
-    float tabH = 40 * s;
+    /* 0.9.31: cards - the name and its version, its tags below; tall enough for both lines in the game's fonts */
+    float tabH = 6 * s + g_fonts[F_BODY].lineH + 3 * s + (g_fonts[F_SMALL].lineH + 2 * s) + 8 * s + 6 * s;
+    float tabHS = 9 * s + g_fonts[F_BODY].lineH + 9 * s + 6 * s;      /* 0.9.32: the Mods and Keybinds cards (no version or tags) */
+    /* 0.9.31: a card whose tags need more than one line is taller (the width leaves room for the scrollbar) */
+    static float tabY[sizeof g_tabs / sizeof g_tabs[0] + 1], tabHt[sizeof g_tabs / sizeof g_tabs[0]];
+    {
+        float tagW = (lx1 - 4 * s - 18 * s - 2 * s - 6 * s) - (lx0 + 6 * s + 14 * s), yy = 0;
+        for (int i = 0; i < g_tabN; i++) {
+            const Tab *tb = &g_tabs[i];
+            const wchar_t *tt = tb->mod >= 0 && tb->mod < g_modCount && tb->own ? g_mods[tb->mod].tags : tb->mod == -2 ? HEARTH_TAGS : L"";
+            int nl = tb->ver[0] ? tag_lines(F_SMALL, tagW, tt) : 0;
+            if (tb->kind == TAB_INFO || tb->kind == TAB_KEYS) tabHt[i] = tabHS;   /* 0.9.32: Mods and Keybinds: one line, shorter */
+            else tabHt[i] = tabH + (nl > 1 ? (nl - 1) * tag_step(F_SMALL) : 0);
+            tabY[i] = yy; yy += tabHt[i];
+        }
+        tabY[g_tabN] = yy;
+    }
     {   /* the tab list scrolls (wheel, or drag its scrollbar) once there are more tabs than fit */
         static float tabScroll;
         float vy0 = ly0 + 4 * s, vy1 = ly1 - 4 * s;
-        if (g_navOn && g_navZone == 0) {
-            float ty = g_tab * tabH;
+        if (g_navOn && g_navZone == 0 && g_tab >= 0 && g_tab < g_tabN) {
+            float ty = tabY[g_tab];
             if (ty < tabScroll) tabScroll = ty;
-            if (ty + tabH > tabScroll + (vy1 - vy0)) tabScroll = ty + tabH - (vy1 - vy0);
+            if (ty + tabHt[g_tab] > tabScroll + (vy1 - vy0)) tabScroll = ty + tabHt[g_tab] - (vy1 - vy0);
         }
-        float sb = scroll_area(in, lx0, vy0, lx1 - 2 * s, vy1, g_tabN * tabH, &tabScroll, tabH);
+        float sb = scroll_area(in, lx0, vy0, lx1 - 2 * s, vy1, tabY[g_tabN], &tabScroll, tabH);
         float ox0 = g_clipX0, oy0 = g_clipY0, ox1 = g_clipX1, oy1 = g_clipY1;
         g_clipY0 = vy0; g_clipY1 = vy1;
         int inList = hit(in, lx0, vy0, lx1 - sb, vy1);
         for (int i = 0; i < g_tabN; i++) {
-            float y0 = vy0 - tabScroll + i * tabH, y1 = y0 + tabH - 4 * s;
+            float y0 = vy0 - tabScroll + tabY[i] + 2 * s, y1 = y0 + tabHt[i] - 6 * s;
             if (y1 < vy0 || y0 > vy1) continue;
-            float tx1 = lx1 - 4 * s - sb;
-            int sel = i == g_tab, over = inList && hit(in, lx0 + 4 * s, y0, tx1, y1);
-            if (sel) { rect(lx0 + 4 * s, y0, tx1, y1, C(0x3A2C1C, 1)); rect(lx0 + 4 * s, y0, lx0 + 8 * s, y1, C(COL_ACCENT, 1)); }
-            else if (over) rect(lx0 + 4 * s, y0, tx1, y1, C(0x261D15, 1));
-            const wchar_t *suffix = g_tabs[i].kind == TAB_FILE ? L"  (file)" : L"";
-            wchar_t lab[128]; _snwprintf(lab, 127, L"%ls%ls", g_tabs[i].label, suffix); lab[127] = 0;
-            text_fit(F_BODY, lx0 + 18 * s, (y0 + y1 - g_fonts[F_BODY].lineH) / 2, tx1 - lx0 - 26 * s, lab, sel ? C(COL_TEXT, 1) : C(COL_TEXT_DIM, 1));
-            if (sel && g_navOn && g_navZone == 0) frame(lx0 + 2 * s, y0 - 1 * s, tx1 + 2 * s, y1 + 1 * s, 2 * s, C(0xF0C060, 1));
+            float tx1 = lx1 - 4 * s - sb, cx0 = lx0 + 6 * s, cx1 = tx1 - 2 * s;
+            int sel = i == g_tab, over = inList && hit(in, cx0, y0, cx1, y1);
+            const Tab *tb = &g_tabs[i];
+            const ModInfo *tm = tb->mod >= 0 && tb->mod < g_modCount ? &g_mods[tb->mod] : NULL;
+            mod_card(cx0, y0, cx1, y1, sel, over, tm != NULL, tm ? mod_state_col(tm) : 0);
+            const wchar_t *suffix = tb->kind == TAB_FILE ? L"  (file)" : L"";
+            wchar_t lab[128]; _snwprintf(lab, 127, L"%ls%ls", tb->label, suffix); lab[127] = 0;
+            Col nameCol = sel ? C(COL_TEXT, 1) : C(COL_TEXT_DIM, 1);
+            float nx = cx0 + (tm ? 14 : 12) * s;
+            if (tb->ver[0]) {           /* name and version on top; tags (or the state) below */
+                float vw = text_w(F_SMALL, tb->ver), ty = y0 + 6 * s;
+                text_fit(F_BODY, nx, ty, cx1 - 10 * s - vw - 8 * s - nx, lab, nameCol);
+                text(F_SMALL, cx1 - 8 * s - vw, ty + 2 * s, tb->ver, sel ? C(COL_GOLD, 1) : C(COL_TEXT_DIM, 0.75f));
+                float ly = ty + g_fonts[F_BODY].lineH + 3 * s;
+                const wchar_t *ttags = tm ? (tb->own ? tm->tags : NULL) : tb->mod == -2 ? HEARTH_TAGS : NULL;
+                if (ttags && ttags[0]) tag_row(F_SMALL, nx, ly, cx1 - 6 * s, ttags);
+                else if (tm) text(F_SMALL, nx, ly + 1 * s, tm->loaded ? L"Running" : L"Off", C(COL_TEXT_DIM, 0.6f));
+            } else
+                text_fit(F_BODY, nx, (y0 + y1 - g_fonts[F_BODY].lineH) / 2, cx1 - nx - 8 * s, lab, nameCol);
+            if (sel && g_navOn && g_navZone == 0) frame(cx0 - 2 * s, y0 - 2 * s, cx1 + 2 * s, y1 + 2 * s, 2 * s, C(0xF0C060, 1));
             if (over && in->pressed && !sel) select_tab(i);
         }
         g_clipX0 = ox0; g_clipY0 = oy0; g_clipX1 = ox1; g_clipY1 = oy1;
@@ -1596,27 +2032,87 @@ static void draw_menu(float W, float H, const Input *in)
     if (t->kind != TAB_PANEL) InterlockedExchange(&g_shownPanel, -1);
     if (t->kind == TAB_INFO) {
         float y = ry0;
-        text(F_HEAD, rx0, y, L"Hearth Loader " HEARTH_VERSION, C(COL_TEXT, 1)); y += g_fonts[F_HEAD].lineH + 6 * s;
+        text(F_HEAD, rx0, y, L"Hearth Loader " HEARTH_VERSION, C(COL_TEXT, 1));
+        {   /* 0.9.31: the log and Hearth's folder */
+            float xr = rx1;
+            if (head_button(in, &xr, y, L"Open data folder")) open_hearth_folder();
+            if (head_button(in, &xr, y, L"Open log")) open_hearth_log();
+            if (head_button_ex(in, &xr, y, L"GitHub", 1)) open_url(HEARTH_GITHUB_URL);
+        }
+        y += g_fonts[F_HEAD].lineH + 6 * s;
         y += text_wrap(F_SMALL, rx0, y, rx1 - rx0, L"Open source (MIT). Mods load from HearthLoader\\Mods. Switch a mod off or on here; it takes effect the next time you start the game.", C(COL_TEXT_DIM, 1), 3);
-        y += 12 * s;
+        y += 8 * s;
+        static wchar_t filter[64];                      /* 0.9.31: show only the mods with this tag ("" = all) */
+        {
+            static wchar_t all[32][64]; int na = 0, cnt[32] = { 0 };
+            for (int i = 0; i < g_modCount; i++) {
+                wchar_t tg[64];
+                for (int k = 0; tag_at(g_mods[i].tags, k, tg, 64); k++) {
+                    int f = -1;
+                    for (int q = 0; q < na; q++) if (!_wcsicmp(all[q], tg)) f = q;
+                    if (f < 0 && na < 32) { wcscpy(all[na], tg); f = na++; }
+                    if (f >= 0) cnt[f]++;
+                }
+            }
+            if (na) {
+                float x0 = rx0, h = g_fonts[F_SMALL].lineH + 2 * s;
+                text(F_SMALL, x0, y + 1 * s, L"Show:", C(COL_TEXT_DIM, 1)); x0 += text_w(F_SMALL, L"Show:") + 8 * s;
+                float x = x0, rowW = rx1 - x0;
+                int found = !filter[0];
+                for (int q = -1; q < na; q++) {
+                    wchar_t lab[96];
+                    if (q < 0) wcscpy(lab, L"All"); else { _snwprintf(lab, 95, L"%ls (%d)", all[q], cnt[q]); lab[95] = 0; }
+                    if (q >= 0 && !_wcsicmp(all[q], filter)) found = 1;
+                    float w = tag_chip_w(F_SMALL, lab, rowW);
+                    if (x > x0 && x + w > rx1) { x = x0; y += h + 5 * s; }      /* next line */
+                    int sel = q < 0 ? !filter[0] : !_wcsicmp(filter, all[q]), over = hit(in, x, y, x + w, y + h);
+                    tag_chip(F_SMALL, x, y, lab, sel, over, rowW);
+                    if (over && in->pressed) { if (q < 0 || sel) filter[0] = 0; else wcscpy(filter, all[q]); }
+                    x += w + 5 * s;
+                }
+                if (!found) filter[0] = 0;
+                y += h + 8 * s;
+            } else filter[0] = 0;
+        }
         /* one row per mod: master switch, name and version, state */
         static float scroll;
-        float rowH = 44 * s, vy0 = y, vy1 = ry1;
+        float rowH = 8 * s + g_fonts[F_BODY].lineH + 4 * s + (g_fonts[F_SMALL].lineH + 2 * s) + 9 * s + 6 * s, vy0 = y, vy1 = ry1;  /* 0.9.31: cards */
         int order[MOD_MAX], no = 0;                     /* rows in name order (mods still load in file order) */
         for (int i = 0; i < g_modCount && no < MOD_MAX; i++) {
+            if (filter[0] && !mod_has_tag(&g_mods[i], filter)) continue;
             int j = no++;
             while (j > 0 && _wcsicmp(g_mods[order[j - 1]].name, g_mods[i].name) > 0) { order[j] = order[j - 1]; j--; }
             order[j] = i;
         }
+        /* 0.9.31: a row whose tags need more than one line is taller (width: as drawn below, leaving room for the scrollbar) */
+        float rowY[MOD_MAX + 1], rowHt[MOD_MAX];
+        {
+            float yy = 0;
+            for (int r = 0; r < no; r++) {
+                const ModInfo *m = &g_mods[order[r]];
+                wchar_t stb[128]; const wchar_t *st;      /* the longest state this row can show */
+                if (m->loaded) st = L"Off after restart";
+                else if (m->replacedBy[0]) {
+                    const wchar_t *nm = m->replacedBy;
+                    for (int q = 0; q < g_modCount; q++) if (!_wcsicmp(g_mods[q].id, m->replacedBy)) nm = g_mods[q].name;
+                    _snwprintf(stb, 127, L"Off - built into %ls", nm); stb[127] = 0; st = stb;
+                } else if (m->offAtStart) st = L"On after restart";
+                else st = L"Didn't start - see the log";
+                float nx = rx0 + 16 * s + 58 * s + 16 * s, tagMax = rx1 - 18 * s - 14 * s - text_w(F_SMALL, st) - 12 * s;
+                int nl = tag_lines(F_SMALL, tagMax - nx, m->tags);
+                rowY[r] = yy; rowHt[r] = rowH + (nl > 1 ? (nl - 1) * tag_step(F_SMALL) : 0); yy += rowHt[r];
+            }
+            rowY[no] = yy;
+        }
         int navMod = -1;
-        if (g_navOn && g_navZone == 1 && g_modCount > 0) {
+        if (g_navOn && g_navZone == 1 && no > 0) {
             g_navItem += g_nav[NAV_DOWN] - g_nav[NAV_UP];
-            if (g_navItem >= g_modCount) g_navItem = g_modCount - 1;
+            if (g_navItem >= no) g_navItem = no - 1;
             if (g_navItem < 0) g_navItem = 0;
             navMod = g_navItem;
-            float my0 = navMod * rowH;
+            float my0 = rowY[navMod];
             if (my0 < scroll) scroll = my0;
-            if (my0 + rowH > scroll + (vy1 - vy0)) scroll = my0 + rowH - (vy1 - vy0);
+            if (my0 + rowHt[navMod] > scroll + (vy1 - vy0)) scroll = my0 + rowHt[navMod] - (vy1 - vy0);
             if (g_nav[NAV_OK] || g_nav[NAV_LEFT] || g_nav[NAV_RIGHT]) {
                 const ModInfo *m = &g_mods[order[navMod]];
                 if (m->replacedBy[0] && !m->loaded) {                  /* 0.9.27: built into a running mod - its switch is off and locked */
@@ -1628,7 +2124,7 @@ static void draw_menu(float W, float H, const Input *in)
                 set_status(msg); }
             }
         }
-        float sb = scroll_area((Input *)in, rx0, vy0, rx1, vy1, g_modCount * rowH, &scroll, rowH);
+        float sb = scroll_area((Input *)in, rx0, vy0, rx1, vy1, rowY[no], &scroll, rowH);
         float xe = rx1 - sb;
         float ox0 = g_clipX0, oy0 = g_clipY0, ox1 = g_clipX1, oy1 = g_clipY1;
         g_clipY0 = vy0; g_clipY1 = vy1;
@@ -1637,25 +2133,30 @@ static void draw_menu(float W, float H, const Input *in)
         for (int r = 0; r < no; r++) {
             int i = order[r];
             const ModInfo *m = &g_mods[i];
-            float y0 = vy0 - scroll + r * rowH + 2 * s, y1 = y0 + rowH - 4 * s, mid = (y0 + y1) / 2;
+            float y0 = vy0 - scroll + rowY[r] + 3 * s, y1 = y0 + rowHt[r] - 6 * s, mid = y0 + (rowH - 6 * s) / 2;
             if (y1 < vy0 || y0 > vy1) continue;
             int over = inView && hit(in, rx0, y0, xe, y1);
-            if (over) { rect(rx0, y0, xe, y1, C(0x201812, 1)); hoverMod = i; }
-            if (r == navMod) { rect(rx0, y0, xe, y1, C(0x2A2018, 1)); frame(rx0, y0, xe, y1, 2 * s, C(0xF0C060, 1)); hoverMod = i; }
+            if (over) hoverMod = i;
+            if (r == navMod) hoverMod = i;
+            mod_card(rx0, y0, xe - 2 * s, y1, r == navMod, over, 1, mod_state_col(m));
+            if (r == navMod) frame(rx0 - 2 * s, y0 - 2 * s, xe, y1 + 2 * s, 2 * s, C(0xF0C060, 1));
             int builtIn = m->replacedBy[0] && !m->loaded;          /* 0.9.27 (Colton): a mod left off because a running mod has it built in - its switch shows OFF and can't be turned */
             int want = builtIn ? 0 : mod_wanted_on(m->id);
             /* the switch, as on the settings pages */
-            float sw = 58 * s, sh = 26 * s, sx0 = rx0 + 6 * s, sx1 = sx0 + sw, sy0 = mid - sh / 2;
-            rect(sx0, sy0, sx1, sy0 + sh, want ? C(0x8C6A2C, 1) : C(0x2E261E, 1));
-            frame(sx0, sy0, sx1, sy0 + sh, 1, C(want ? COL_ACCENT : COL_GOLD_DIM, 1));
-            float kx = want ? sx1 - sh + 3 * s : sx0 + 3 * s;
-            rect(kx, sy0 + 3 * s, kx + sh - 6 * s, sy0 + sh - 3 * s, want ? C(0xF5DEA0, 1) : C(0x8A7A62, 1));
+            float sw = 58 * s, sh = 26 * s, sx0 = rx0 + 16 * s, sx1 = sx0 + sw, sy0 = mid - sh / 2;
+            draw_switch(sx0, sy0, sw, sh, want, inView && hit(in, sx0, sy0, sx1, sy0 + sh));
             if (builtIn && inView && hit(in, sx0, sy0, sx1, sy0 + sh) && in->pressed) {
                 wchar_t msg[260]; _snwprintf(msg, 259, L"%ls is off: another mod that is on has it built in. Switch that mod off to use this one.", m->name); msg[259] = 0; set_status(msg);
             } else if (inView && hit(in, sx0, sy0, sx1, sy0 + sh) && in->pressed) {
                 mod_set_wanted(m->id, !want); want = !want;
                 wchar_t msg[200]; _snwprintf(msg, 199, L"%ls will be %ls the next time you start the game.", m->name, want ? L"on" : L"off"); msg[199] = 0;
                 set_status(msg);
+            } else if (over && in->pressed) {               /* 0.9.31: the card (not its switch) opens the mod's settings, as in the sidebar */
+                int to = -1;
+                for (int k = 0; k < g_tabN; k++) if (g_tabs[k].mod == i && g_tabs[k].own) { to = k; break; }     /* its own card first */
+                if (to < 0) for (int k = 0; k < g_tabN; k++) if (g_tabs[k].mod == i) { to = k; break; }
+                if (to >= 0) select_tab(to);
+                else { wchar_t msg[200]; _snwprintf(msg, 199, L"%ls has no settings to change.", m->name); msg[199] = 0; set_status(msg); }
             }
             /* state */
             const wchar_t *state; uint32_t sc;
@@ -1663,23 +2164,35 @@ static void draw_menu(float W, float H, const Input *in)
             else if (m->replacedBy[0]) { static wchar_t rb[MOD_MAX][96]; wchar_t *t = rb[m - g_mods]; { const wchar_t *nm = m->replacedBy; for (int q = 0; q < g_modCount; q++) if (!_wcsicmp(g_mods[q].id, m->replacedBy)) nm = g_mods[q].name; _snwprintf(t, 95, L"Off - built into %ls", nm); t[95] = 0; }   /* 0.9.27: its name, not its file name (Colton's screenshot) */ state = t; sc = COL_TEXT_DIM; }   /* 0.9.26 */
             else if (m->offAtStart) { state = want ? L"On after restart" : L"Off"; sc = want ? COL_ACCENT : COL_TEXT_DIM; }
             else { state = L"Didn't start - see the log"; sc = COL_RED; }
-            float stW = text_w(F_SMALL, state);
-            text(F_SMALL, xe - 10 * s - stW, mid - g_fonts[F_SMALL].lineH / 2.f, state, C(sc, 1));
-            wchar_t line[256];
-            _snwprintf(line, 255, L"%ls  %ls", m->name, m->version);
-            line[255] = 0;
-            text_fit(F_BODY, sx1 + 16 * s, mid - g_fonts[F_BODY].lineH / 2.f, xe - sx1 - 40 * s - stW, line, C(want || m->loaded ? COL_TEXT : COL_TEXT_DIM, 1));
+            /* the card: name on top with its version on the right, tags below with the state on the right */
+            float ty = y0 + 8 * s, ly = ty + g_fonts[F_BODY].lineH + 4 * s, nx = sx1 + 16 * s, ce = xe - 14 * s;
+            float vw = text_w(F_SMALL, m->version), stW = text_w(F_SMALL, state);
+            text_fit(F_BODY, nx, ty, ce - vw - 12 * s - nx, m->name, C(want || m->loaded ? COL_TEXT : COL_TEXT_DIM, 1));
+            text(F_SMALL, ce - vw, ty + 2 * s, m->version, C(COL_TEXT_DIM, 0.8f));
+            text(F_SMALL, ce - stW, ly + 1 * s, state, C(sc, 1));
+            if (m->tags[0]) tag_row(F_SMALL, nx, ly, ce - stW - 12 * s, m->tags);
+            else if (m->author[0]) {
+                wchar_t by[80]; _snwprintf(by, 79, L"by %ls", m->author); by[79] = 0;
+                text_fit(F_SMALL, nx, ly + 1 * s, ce - stW - 12 * s - nx, by, C(COL_TEXT_DIM, 0.6f));
+            }
         }
         g_clipX0 = ox0; g_clipY0 = oy0; g_clipX1 = ox1; g_clipY1 = oy1;
         if (hoverMod >= 0) {
             const ModInfo *m = &g_mods[hoverMod];
-            _snwprintf(helpBuf, 599, L"%ls %ls by %ls (%ls). The switch turns the whole mod on or off; mods can't start or stop mid-game, so it applies the next time you start the game. Its settings are kept either way.",
-                       m->name, m->version, m->author[0] ? m->author : L"unknown", m->id);
+            _snwprintf(helpBuf, 599, L"%ls %ls by %ls (%ls).%ls%ls%ls Click the card to open its settings. The switch turns the whole mod on or off; mods can't start or stop mid-game, so it applies the next time you start the game. Its settings are kept either way.",
+                       m->name, m->version, m->author[0] ? m->author : L"unknown", m->id,
+                       m->tags[0] ? L" Tags: " : L"", m->tags, mod_has_tag(m, L"Experimental") ? L". Experimental: still being worked on - expect rough edges." : m->tags[0] ? L"." : L"");
             helpBuf[599] = 0; help = helpBuf;
         } else help = L"Switch mods on or off on the left of each row (applies when you next start the game). Pick a mod in the list on the left to change its settings.";
     } else if (t->kind == TAB_FILE) {
         float y = ry0;
-        text(F_HEAD, rx0, y, t->label, C(COL_TEXT, 1)); y += g_fonts[F_HEAD].lineH + 8 * s;
+        text(F_HEAD, rx0, y, t->label, C(COL_TEXT, 1));
+        {
+            float xr = rx1;
+            if (head_button(in, &xr, y, L"Open folder")) open_mod_folder(t->mod);
+            mod_link_buttons(in, &xr, y, t->mod);
+        }
+        y += g_fonts[F_HEAD].lineH + 8 * s;
         y += text_wrap(F_BODY, rx0, y, rx1 - rx0, L"This mod keeps its settings in its own file. Open it, change the values after the = signs and save; most mods read the file when the game starts.", C(COL_TEXT_DIM, 1), 4) + 12 * s;
         int navOpen = g_navOn && g_navZone == 1;
         if (navOpen) frame(rx0 - 3 * s, y - 3 * s, rx0 + 223 * s, y + 41 * s, 2 * s, C(0xF0C060, 1));
@@ -1695,12 +2208,28 @@ static void draw_menu(float W, float H, const Input *in)
     } else if (t->kind == TAB_PANEL) {
         panel_body(&g_panels[t->index], t->index, in, rx0, ry0, rx1, ry1, 1, helpBuf);
         help = helpBuf;
+        {   /* 0.9.31: open its folder, and its tags, on the title line */
+            float xr = rx1;
+            if (t->mod >= 0 && head_button(in, &xr, ry0, L"Open folder")) open_mod_folder(t->mod);
+            mod_link_buttons(in, &xr, ry0, t->mod);
+        }
     } else if (g_valPage >= 0) {
         const Page *p = &g_pages[g_valPage];
         const float rx1_outer = rx1;
         float y = ry0;
         text(F_HEAD, rx0, y, p->title, C(COL_TEXT, 1));
-        if (wcscmp(p->subtitle, p->title)) text(F_SMALL, rx0 + text_w(F_HEAD, p->title) + 14 * s, y + 4 * s, p->subtitle, C(COL_TEXT_DIM, 1));
+        /* 0.9.31: the page's subtitle (the mod's tagline) is no longer shown - Colton */
+        {   /* 0.9.31: open its folder (Hearth's own page: the log and Hearth's folder), and its tags */
+            float xr = rx1;
+            if (t->mod == -2) {
+                if (head_button(in, &xr, y, L"Open data folder")) open_hearth_folder();
+                if (head_button(in, &xr, y, L"Open log")) open_hearth_log();
+                if (head_button_ex(in, &xr, y, L"GitHub", 1)) open_url(HEARTH_GITHUB_URL);
+            } else if (t->mod >= 0) {
+                if (head_button(in, &xr, y, L"Open folder")) open_mod_folder(t->mod);
+                mod_link_buttons(in, &xr, y, t->mod);
+            }
+        }
         y += g_fonts[F_HEAD].lineH + 10 * s;
         float rowH = 40 * s, vy0 = y, vy1 = ry1, secH = 40 * s;
         /* each row's top within the page: rows with a heading get room for it above */
@@ -1765,14 +2294,16 @@ static void draw_menu(float W, float H, const Input *in)
         const Input *inAll = in; int inViewAll = inView;
         for (uint32_t i = 0; i < p->count; i++) {
             in = inAll; inView = inViewAll;
-            if (p->type[i] == SET_KEY) continue;   /* keys are on the Controls tab */
+            if (p->type[i] == SET_KEY) continue;   /* keys are on the Keybinds tab */
             float y0 = vy0 - pageScroll + rowTop[i], y1 = y0 + rowH - 4 * s, mid = (y0 + y1) / 2;
             (void)vi;
             if (p->section[i][0] && y0 > vy0 - secH && y0 - secH < vy1) {      /* heading and divider line */
                 float hy = y0 - secH;
                 text(F_SMALL, rx0 + 10 * s, hy + secH - 10 * s - g_fonts[F_SMALL].lineH, p->section[i], C(COL_ACCENT, 1));
                 float lx0 = rx0 + 10 * s + text_w(F_SMALL, p->section[i]) + 12 * s;
-                rect(lx0, hy + secH - 10 * s - g_fonts[F_SMALL].lineH / 2.f, rx1 - 10 * s, hy + secH - 10 * s - g_fonts[F_SMALL].lineH / 2.f + 1 * s, C(COL_GOLD_DIM, 1));
+                float ly = hy + secH - 10 * s - g_fonts[F_SMALL].lineH / 2.f;
+                diamond(lx0 + 3 * s, ly + 0.5f * s, 3 * s, C(COL_GOLD_DIM, 1));
+                rect_h(lx0 + 10 * s, ly, rx1 - 10 * s, ly + fmaxf(1, s), C(COL_GOLD_DIM, 1), C(COL_GOLD_DIM, 0));
             }
             if (y1 < vy0 || y0 > vy1) continue;
             int off = ROW_OFF(p, i);
@@ -1781,9 +2312,9 @@ static void draw_menu(float W, float H, const Input *in)
                 in = &g_noInput; inView = 0;
             }
             int over = inView && hit(in, rx0, y0, rx1, y1);
-            if ((int)i == g_focusRow) rect(rx0, y0, rx1, y1, C(0x2A2018, 1));
+            if ((int)i == g_focusRow) { rect_h(rx0, y0, rx1, y1, C(0x4A3D2C, 1), C(0x372D21, 1)); rect_v(rx0, y0, rx0 + 3 * s, y1, C(COL_ACCENT, 1), C(COL_ACCENT, 0.6f)); }
             if ((int)i == g_focusRow && g_navOn && g_navZone == 1) frame(rx0, y0, rx1, y1, 2 * s, C(0xF0C060, 1));
-            else if (over) rect(rx0, y0, rx1, y1, C(0x201812, 1));
+            else if (over && (int)i != g_focusRow) rect_h(rx0, y0, rx1, y1, C(0x3A3124, 1), C(0x2E271D, 1));
             if (over && in->pressed) g_focusRow = (int)i;
             text_fit(F_BODY, rx0 + 10 * s, mid - g_fonts[F_BODY].lineH / 2.f, cx0 - rx0 - 20 * s, p->label[i],
                      off ? C(COL_TEXT_DIM, 0.55f) : p->type[i] != SET_BUTTON && g_val[i] != p->val[i] ? C(COL_ACCENT, 1) : C(COL_TEXT, 1));
@@ -1798,10 +2329,7 @@ static void draw_menu(float W, float H, const Input *in)
                 /* switch */
                 float sw = 58 * s, sh = 26 * s, sx1 = rx1 - 10 * s, sx0 = sx1 - sw, sy0 = mid - sh / 2;
                 int on = g_val[i] >= 0.5;
-                rect(sx0, sy0, sx1, sy0 + sh, on ? C(0x8C6A2C, 1) : C(0x2E261E, 1));
-                frame(sx0, sy0, sx1, sy0 + sh, 1, C(on ? COL_ACCENT : COL_GOLD_DIM, 1));
-                float kx = on ? sx1 - sh + 3 * s : sx0 + 3 * s;
-                rect(kx, sy0 + 3 * s, kx + sh - 6 * s, sy0 + sh - 3 * s, on ? C(0xF5DEA0, 1) : C(0x8A7A62, 1));
+                draw_switch(sx0, sy0, sw, sh, on, over);
                 text(F_SMALL, sx0 - text_w(F_SMALL, on ? L"On" : L"Off") - 10 * s, mid - g_fonts[F_SMALL].lineH / 2.f, on ? L"On" : L"Off", C(COL_TEXT_DIM, 1));
                 if (over && in->pressed) { g_val[i] = on ? 0 : 1; g_dirty = 1; }
             } else if (p->type[i] == SET_INT && p->choice[i][0]) {
@@ -1824,7 +2352,7 @@ static void draw_menu(float W, float H, const Input *in)
                     if (button(inView ? in : &g_noInput, b0, by0, b1, by0 + bh, L">", 0, 1)) step = 1;
                     float m0 = a1 + gap, m1 = b0 - gap;
                     int ov = inView && hit(in, m0, by0, m1, by0 + bh);
-                    rect(m0, by0, m1, by0 + bh, C(0x3A2C1C, 1));
+                    rect_v(m0, by0, m1, by0 + bh, C(0x55472F, 1), C(0x40352A, 1));
                     frame(m0, by0, m1, by0 + bh, 1, C(COL_ACCENT, 1));
                     if (cur < 0) cur = 0;
                     if (cur >= cnt) cur = cnt - 1;
@@ -1837,7 +2365,7 @@ static void draw_menu(float W, float H, const Input *in)
                     for (int k = 0; k < cnt; k++) {
                         float a = cx0 + k * (segW + gap), b = a + segW;
                         int on = cur == k, ov = inView && hit(in, a, mid - bh / 2, b, mid + bh / 2);
-                        rect(a, mid - bh / 2, b, mid + bh / 2, on ? C(0x3A2C1C, 1) : ov ? C(0x261D15, 1) : C(0x1C1611, 1));
+                        rect_v(a, mid - bh / 2, b, mid + bh / 2, on ? C(0x58492F, 1) : ov ? C(0x41372A, 1) : C(0x2B241A, 1), on ? C(0x40352A, 1) : ov ? C(0x332A1F, 1) : C(0x201A13, 1));
                         frame(a, mid - bh / 2, b, mid + bh / 2, 1, C(on ? COL_ACCENT : COL_GOLD_DIM, 1));
                         float tw = fminf(text_w(F_SMALL, opts[k]), b - a - 8 * s);
                         text_fit(F_SMALL, (a + b - tw) / 2, mid - g_fonts[F_SMALL].lineH / 2.f, b - a - 8 * s, opts[k], on ? C(COL_TEXT, 1) : C(COL_TEXT_DIM, 1));
@@ -1851,13 +2379,13 @@ static void draw_menu(float W, float H, const Input *in)
                 float tx0 = mx1 + 10 * s, tx1 = plx0 - 10 * s, by0 = mid - bsz / 2;
                 if (button(inView ? in : &g_noInput, mx0, by0, mx1, by0 + bsz, L"-", 0, 1)) { g_val[i] = snap(g_valPage, i, g_val[i] - (p->step[i] > 0 ? p->step[i] : 1)); g_dirty = 1; g_focusRow = (int)i; }
                 if (button(inView ? in : &g_noInput, plx0, by0, plx1, by0 + bsz, L"+", 0, 1)) { g_val[i] = snap(g_valPage, i, g_val[i] + (p->step[i] > 0 ? p->step[i] : 1)); g_dirty = 1; g_focusRow = (int)i; }
-                rect(tx0, mid - 2 * s, tx1, mid + 2 * s, C(0x3A3026, 1));
+                rect(tx0, mid - 2 * s, tx1, mid + 2 * s, C(0x4A4033, 1));          /* square slider, as Colton prefers */
                 double range = p->max[i] - p->min[i];
                 float f = range > 0 ? (float)((g_val[i] - p->min[i]) / range) : 0;
                 rect(tx0, mid - 2 * s, tx0 + (tx1 - tx0) * f, mid + 2 * s, C(COL_ACCENT, 1));
                 float kx = tx0 + (tx1 - tx0) * f;
                 rect(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, C(0xF5DEA0, 1));
-                frame(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, 1, C(0x5A4426, 1));
+                frame(kx - 6 * s, mid - 11 * s, kx + 6 * s, mid + 11 * s, 1, C(0x3A2E1E, 1));
                 if (in->pressed && inView && hit(in, tx0 - 8 * s, mid - 14 * s, tx1 + 8 * s, mid + 14 * s)) { g_dragRow = (int)i; g_focusRow = (int)i; }
                 if (g_dragRow == (int)i && in->down && tx1 > tx0) {
                     float u = (in->mx - tx0) / (tx1 - tx0); if (u < 0) u = 0; if (u > 1) u = 1;
@@ -1870,7 +2398,7 @@ static void draw_menu(float W, float H, const Input *in)
                 wchar_t v[48]; fmt(g_valPage, i, g_val[i], v);
                 text(F_BODY, rx1 - valW + (valW - text_w(F_BODY, v)) - 4 * s, mid - g_fonts[F_BODY].lineH / 2.f, v, C(COL_TEXT, 1));
             }
-            if (off) rect(cx0 - 4 * s, y0, rx1, y1, C(0x16110D, 0.7f));     /* greyed out */
+            if (off) rect(cx0 - 4 * s, y0, rx1, y1, C(0x1E1912, 0.7f));     /* greyed out */
         }
         in = inAll; inView = inViewAll;
         g_clipY0 = ocy0; g_clipY1 = ocy1;
@@ -1903,7 +2431,8 @@ static void draw_menu(float W, float H, const Input *in)
 
     /* help box */
     float hx1 = px + pw - pad - 3 * (bw + 10 * s) - 6 * s;
-    rect(px + pad, fy, hx1, py + ph - pad, C(0x0F0B08, 0.9f));
+    rect(px + pad, fy, hx1, py + ph - pad, C(0x1E1912, 0.9f));
+    inset_shade(px + pad, fy, hx1, py + ph - pad);
     frame(px + pad, fy, hx1, py + ph - pad, 1, C(COL_GOLD_DIM, 0.8f));
     text_wrap(F_SMALL, px + pad + 12 * s, fy + 10 * s, hx1 - px - pad - 24 * s, help, C(COL_TEXT, 1), 6);
     /* status above the buttons */
@@ -1917,10 +2446,12 @@ static void draw_menu(float W, float H, const Input *in)
         if (button(in, bx + bw + 10 * s, by, bx + 2 * bw + 10 * s, by + bh, L"Defaults", 0, 1)) {
             const Page *p = &g_pages[g_valPage];
             for (uint32_t i = 0; i < p->count; i++) if (p->type[i] != SET_KEY && p->type[i] != SET_BUTTON) g_val[i] = p->def[i];
-            g_dirty = 1; apply_page(); set_status(L"This page is back to its defaults. (Keys: see Controls.)");
+            g_dirty = 1; apply_page(); set_status(L"This page is back to its defaults. (Keys: see Keybinds.)");
         }
     }
     if (button(in, bx + 2 * bw + 20 * s, by, bx + 3 * bw + 20 * s, by + bh, L"Close", 0, 1)) InterlockedExchange(&g_menuOpen, 0);
+    draw_tip(W, H);                     /* 0.9.31: a tag's tooltip, over everything */
+    g_tipIn = NULL;
 }
 
 static void draw_cursor(float x, float y)
@@ -2045,7 +2576,13 @@ draw:
             g_alphaMul = 1.0f;
             if (fs > 0.01f && fs < 5) { memcpy(g_snapV, g_v, (size_t)g_vn * sizeof(Vtx)); g_snapVn = g_vn; memcpy(g_snapSeg, g_seg, sizeof g_seg); g_snapSegN = g_segN; g_snapFade = fs; }
             else g_snapVn = 0;
-        } else { g_snapVn = 0; draw_menu(W, H, &in); }
+        } else {
+            g_snapVn = 0;
+            LARGE_INTEGER q0, q1, qf; QueryPerformanceCounter(&q0);
+            draw_menu(W, H, &in);
+            QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&qf);
+            menu_perf((double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)qf.QuadPart, g_vn);
+        }
     } else if (g_fadeOutMs && g_snapVn > 0) {                       /* 0.9.29: the screen just closed - its last frame, fading out */
         ULONGLONG e = GetTickCount64() - g_fadeOutT0;
         if (e >= g_fadeOutMs) { g_fadeOutMs = 0; g_snapVn = 0; }
@@ -2148,7 +2685,7 @@ int overlay_active(void) { return g_overlayActive && !g_resFailed; }
 static WNDPROC g_oldProc;
 static LRESULT CALLBACK hearth_wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (g_menuOpen && g_keyCapture) {   /* Controls tab: waiting for the key to bind */
+    if (g_menuOpen && g_keyCapture) {   /* Keybinds tab: waiting for the key to bind */
         UINT vk = 0;
         switch (msg) {
         case WM_KEYDOWN: case WM_SYSKEYDOWN: vk = (UINT)wp; break;
