@@ -47,16 +47,12 @@ Or see them all on [my Modhold page](https://modholdmods.com/u/ComfyWizard).
 
 ## What's new
 
-### 0.9.32
+### 0.9.33
 
-- **A nicer menu.** Mods are now little cards with a coloured strip down the side, so you can see at a glance what's running, what's off and what didn't start. Buttons, the window frame and the scrollbars got a bit of polish too, without changing the look you know.
-- **Tags.** Mods can label themselves, and the Mods page can show just the mods with a certain tag. Two of them mean something: red *Experimental* (still being worked on, expect rough edges) and amber *Early Access* (playable, but still growing). Hover a tag to see what it means.
-- **Handy buttons.** Open the log or Hearth's folder straight from the Mods page, open any mod's own folder from its page, and jump to a mod's download page with its link buttons. There's a GitHub button for the loader too.
-- **Click a mod to open it.** Clicking a mod's card on the Mods page opens its settings. The switch still just turns it on or off.
-- **Right versions for built-in mods.** Mods carried inside another mod (like the ones inside the Delve) show their own version now, not the bigger mod's.
-- Accented letters in mod names and tags show as their plain letter instead of a question mark.
-- Mod pages lost the little grey line next to their title. Cleaner.
-- For modders: `Tags=`, `NexusUrl=` and `ModHoldUrl=` in your `.hearth.ini`, and a new optional `modVersion` on settings pages for mods you carry built in. Mods built for older Hearths keep working. It's all in part 4 and part 6 of the guide.
+- **Switches slide.** On and off switches glide across now instead of snapping.
+- **Settings stay up to date.** If a mod changes one of its own settings while you've got its page open, you see it straight away (with a quick flash) instead of the old value until you reopen the page.
+- **Locked settings say why.** Click a greyed-out setting and Hearth tells you why it's locked. Long messages wrap now instead of getting cut off.
+- For modders: a switch can lock itself by naming itself in `needs:`, so only your mod can turn it back on, and the new `locked:` tag says why. It's in the guide, next to the other tags.
 
 ## Building it yourself
 

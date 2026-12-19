@@ -1,4 +1,4 @@
-HEARTH LOADER 0.9.32
+HEARTH LOADER 0.9.33
 by ColtonDev. Open source, MIT license.
 
 A mod loader for Exanima 0.9.5.2 (64-bit). It loads your mods when the game
@@ -162,6 +162,15 @@ HearthLoader\Source in the SDK download. Build it with MinGW-w64 (see
 build.sh).
 
 CHANGES
+0.9.33
+- Switches slide now instead of snapping.
+- If a mod changes one of its own settings while its page is open, you see it
+  straight away (with a quick flash) instead of after reopening the page.
+- Click a greyed-out setting and Hearth tells you why it's locked. Long
+  messages wrap instead of getting cut off.
+- For modders: a switch can lock itself by naming itself in "needs:", and the
+  new "locked:" tag says why. See the tags in part 6 of the modding guide.
+
 0.9.32
 - A nicer menu. Mods are now cards with a coloured strip that shows at a
   glance what's running, what's off and what didn't start. Buttons, the

@@ -201,6 +201,8 @@ Up to 32 names. When they don't fit side by side (Hearth 0.9.9+), the row shows
 More tags for the second help line (Hearth 0.9.9+; older versions ignore them):
   L"section:Advanced"   a heading and a divider line above this setting
   L"needs:MySwitch"     greyed out until the switch with id MySwitch is on
+  (a switch can name itself - Hearth 0.9.33+: it locks while off, so only your mod can turn it back on)
+  L"locked:Reason"      Hearth 0.9.33+: why that switch is locked, shown when the player clicks it
 Put tags first and join them with ';', then the choices or a second help line:
   L"needs:MySwitch;choices:Small|Medium|Large"
   L"section:Advanced;needs:MySwitch"

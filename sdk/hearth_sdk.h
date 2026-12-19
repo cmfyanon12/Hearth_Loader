@@ -69,7 +69,14 @@ enum { HEARTH_BOOL = 1, HEARTH_INT = 2, HEARTH_FLOAT = 3, HEARTH_KEY = 4, HEARTH
 /* Greyed-out rows (Hearth 0.9.9+): a setting whose help2 is "needs:<id>", where
  * <id> is a BOOL setting on the same page, is shown dimmed and can't be changed
  * until that switch is on, e.g. L"needs:PerLevel". Older versions ignore it.
- * "needs:!<id>" (Hearth 0.9.10+) is the other way round: dimmed while the switch is on. */
+ * "needs:!<id>" (Hearth 0.9.10+) is the other way round: dimmed while the switch is on.
+ * A switch may name itself (Hearth 0.9.33+): it's then locked while it's off, so only the
+ * mod can turn it back on (Commit) - e.g. a switch the mod turns off and locks while
+ * something else is in charge. Older versions ignore a switch naming itself. From 0.9.33
+ * the open page also shows a value the mod changed with Commit straight away.
+ * "locked:<reason>" (Hearth 0.9.33+) says why such a switch is locked; it's shown when the
+ * player clicks it (and on rows that need it), e.g.
+ * L"needs:UseX;locked:Another mod is in charge of this". No ';' in the reason. */
 /* Section headings (Hearth 0.9.9+): a setting whose help2 is "section:<name>" gets
  * a heading and a divider line drawn above it, e.g. L"section:Added enemies".
  * Older versions ignore it. */

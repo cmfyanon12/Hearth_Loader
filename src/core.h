@@ -15,7 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEARTH_VERSION L"0.9.32"
+#define HEARTH_VERSION L"0.9.33"
 #define HEARTH_TAGS    L"Experimental, Early Access"   /* 0.9.31: the loader's own tags in the F10 menu */
 /* 0.9.31: which site this build is for. 0 = the GitHub/ModHold build (Nexus, ModHold and GitHub link buttons).
    1 = the Nexus build: no ModHold button, and the word isn't in the DLL at all. "./build.sh nexus" sets it. */
@@ -51,6 +51,7 @@ typedef struct {
     wchar_t  needsId[SET_MAX][32];
     uint8_t  needsOff[SET_MAX];      /* "needs:!Id": greyed out while that switch is ON instead */
     wchar_t  section[SET_MAX][48];   /* a heading and divider line drawn above this row */
+    wchar_t  lockWhy[SET_MAX][128];  /* 0.9.33 "locked:<reason>": why a switch that locks itself is locked */
     double   def[SET_MAX], min[SET_MAX], max[SET_MAX], step[SET_MAX], val[SET_MAX];
     HearthApplyFn onApply;
     void    *user;

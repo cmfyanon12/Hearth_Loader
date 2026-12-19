@@ -106,14 +106,15 @@ static int reg_page(const HearthPageV1 *pg)
         /* help text: both lines if given */
         wchar_t h[256] = L"";
         if (s->help && s->help[0]) copy_text(h, 256, s->help, NULL);
-        p->choice[i][0] = 0; p->needs[i] = -1; p->needsId[i][0] = 0; p->needsOff[i] = 0; p->section[i][0] = 0;
-        /* help2 may start with tags, joined by ';': "section:Name", "needs:SwitchId",
+        p->choice[i][0] = 0; p->needs[i] = -1; p->needsId[i][0] = 0; p->needsOff[i] = 0; p->section[i][0] = 0; p->lockWhy[i][0] = 0;
+        /* help2 may start with tags, joined by ';': "section:Name", "needs:SwitchId", "locked:Reason" (0.9.33),
            then "choices:A|B|C" or a second help line */
         const wchar_t *h2 = s->help2;
-        for (int guard = 0; h2 && guard < 4; guard++) {
+        for (int guard = 0; h2 && guard < 5; guard++) {
             wchar_t *dst = NULL; int cap = 0; size_t skip = 0;
             if (!wcsncmp(h2, L"section:", 8)) { dst = p->section[i]; cap = 48; skip = 8; }
             else if (!wcsncmp(h2, L"needs:", 6)) { dst = p->needsId[i]; cap = 32; skip = 6; }
+            else if (!wcsncmp(h2, L"locked:", 7)) { dst = p->lockWhy[i]; cap = 128; skip = 7; }
             else break;
             const wchar_t *v = h2 + skip, *e = wcschr(v, L';');
             size_t n = e ? (size_t)(e - v) : wcslen(v);
@@ -142,9 +143,9 @@ static int reg_page(const HearthPageV1 *pg)
         p->def[i] = clamp_value(p, i, p->def[i]);
     }
     for (uint32_t i = 0; i < pg->count; i++)              /* "needs:" names a switch on the same page */
-        if (p->needsId[i][0])
+        if (p->needsId[i][0])                              /* 0.9.33: a switch may name itself - it's locked while off */
             for (uint32_t j = 0; j < pg->count; j++)
-                if (j != i && p->type[j] == SET_BOOL && !_wcsicmp(p->sid[j], p->needsId[i] + (p->needsId[i][0] == L'!'))) {
+                if (p->type[j] == SET_BOOL && !_wcsicmp(p->sid[j], p->needsId[i] + (p->needsId[i][0] == L'!'))) {
                     p->needs[i] = (int)j; p->needsOff[i] = p->needsId[i][0] == L'!'; break;
                 }
     wchar_t dir[MAX_PATH];

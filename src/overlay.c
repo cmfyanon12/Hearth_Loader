@@ -585,15 +585,30 @@ static void button_face(float x0, float y0, float x1, float y1, int over, int do
     rect_v(x0, y0, x1, y1, C(t, 1), C(b, 1));
     if (!down) rect(x0 + 1, y0 + 1, x1 - 1, y0 + 1 + fmaxf(1, 1 * s), C(0xFFF4D8, primary ? 0.25f : 0.08f));   /* light along the top */
 }
-/* the on/off switch (square, as Colton prefers) */
-static void draw_switch(float x0, float y0, float w, float h, int on, int over)
+/* the on/off switch (square, as Colton prefers). 0.9.33: t = 0 (off) .. 1 (on), so it can slide */
+static uint32_t mix_rgb(uint32_t a, uint32_t b, float t)
+{
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    uint32_t r = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        float ca = (float)((a >> sh) & 255), cb = (float)((b >> sh) & 255);
+        r |= (uint32_t)(ca + (cb - ca) * t + 0.5f) << sh;
+    }
+    return r;
+}
+static void draw_switch_t(float x0, float y0, float w, float h, float t)
 {
     float s = g_scale, x1 = x0 + w;
+    rect(x0, y0, x1, y0 + h, C(mix_rgb(0x1E1912, 0x8C6A2C, t), 1));
+    frame(x0, y0, x1, y0 + h, 1, C(mix_rgb(COL_GOLD_DIM, COL_ACCENT, t), 1));
+    float kx = (x0 + 3 * s) + ((x1 - h + 3 * s) - (x0 + 3 * s)) * t;
+    rect(kx, y0 + 3 * s, kx + h - 6 * s, y0 + h - 3 * s, C(mix_rgb(0x8A7A62, 0xF5DEA0, t), 1));
+}
+static void draw_switch(float x0, float y0, float w, float h, int on, int over)
+{
     (void)over;
-    rect(x0, y0, x1, y0 + h, on ? C(0x8C6A2C, 1) : C(0x1E1912, 1));
-    frame(x0, y0, x1, y0 + h, 1, C(on ? COL_ACCENT : COL_GOLD_DIM, 1));
-    float kx = on ? x1 - h + 3 * s : x0 + 3 * s;
-    rect(kx, y0 + 3 * s, kx + h - 6 * s, y0 + h - 3 * s, on ? C(0xF5DEA0, 1) : C(0x8A7A62, 1));
+    draw_switch_t(x0, y0, w, h, on ? 1.f : 0.f);
 }
 
 /* 0.9.31: the menu's fonts have the plain English letters only. Accented letters (Latin-1) show as their plain
@@ -672,6 +687,9 @@ enum { TAB_INFO, TAB_PAGE, TAB_FILE, TAB_PANEL, TAB_KEYS };
 static Tab g_tabs[PAGE_MAX + PANEL_MAX + MOD_MAX + 2];
 static int g_tabN, g_tab;
 static double g_val[SET_MAX];
+/* 0.9.33: what the open page last saw of the mod's own values (so a change the mod makes shows at once), each
+   switch's knob position (it slides) and when a row was last changed by the mod (it flashes) */
+static double g_seenVal[SET_MAX]; static float g_knob[SET_MAX]; static ULONGLONG g_flashAt[SET_MAX];
 static int g_valPage = -1, g_dirty, g_focusRow = -1, g_dragRow = -1;
 static wchar_t g_status[160];
 static ULONGLONG g_statusUntil;
@@ -772,6 +790,8 @@ static void load_values(int pi)
     AcquireSRWLockShared(&g_pagesLock);
     memcpy(g_val, g_pages[pi].val, sizeof g_val);
     ReleaseSRWLockShared(&g_pagesLock);
+    memcpy(g_seenVal, g_val, sizeof g_seenVal);
+    for (int i = 0; i < SET_MAX; i++) { g_knob[i] = g_val[i] >= 0.5 ? 1.f : 0.f; g_flashAt[i] = 0; }
     g_valPage = pi; g_dirty = 0; g_focusRow = first_plain_row(&g_pages[pi]);
 }
 
@@ -810,6 +830,16 @@ typedef struct { float mx, my; int down, pressed, released; int wheel; LONG keys
 static const Input g_noInput = { -1e9f, -1e9f, 0, 0, 0, 0, { 0 }, 0, 0, 0 };
 /* a row greyed out until the switch it needs is on (by the values being edited) */
 #define ROW_OFF(p, i) ((p)->needs[i] >= 0 && ((p)->needsOff[i] ? g_val[(p)->needs[i]] >= 0.5 : g_val[(p)->needs[i]] < 0.5))
+/* 0.9.33: the mod's reason a row is locked - its own "locked:" text for a switch that locks itself, or that of the
+   locked switch a row needs (turning that one on isn't up to the player either); NULL = none given */
+static const wchar_t *lock_reason(const Page *p, int i)
+{
+    int j = p->needs[i];
+    if (j < 0) return NULL;
+    if (j == i) return p->lockWhy[i][0] ? p->lockWhy[i] : NULL;
+    if (p->needs[j] == j && ROW_OFF(p, j) && p->lockWhy[j][0]) return p->lockWhy[j];
+    return NULL;
+}
 /* clicks follow the same clip as drawing, so rows scrolled out of view can't be pressed */
 static int hit(const Input *in, float x0, float y0, float x1, float y1)
 {
@@ -2216,6 +2246,18 @@ static void draw_menu(float W, float H, const Input *in)
     } else if (g_valPage >= 0) {
         const Page *p = &g_pages[g_valPage];
         const float rx1_outer = rx1;
+        /* 0.9.33: a value the mod changed itself (Commit) shows on the open page at once - unless you're in the middle
+           of changing something here (that's saved first, then the page reloads) */
+        static ULONGLONG lastFrame; ULONGLONG nowT = GetTickCount64();
+        float dt = lastFrame ? (float)(nowT - lastFrame) / 1000.f : 0.f; if (dt > 0.1f) dt = 0.1f; lastFrame = nowT;
+        if (!g_dirty && g_dragRow < 0)
+            for (uint32_t i = 0; i < p->count; i++) {
+                double pv = p->val[i];
+                if (pv == g_seenVal[i]) continue;
+                g_seenVal[i] = pv;
+                if (p->type[i] == SET_KEY || p->type[i] == SET_BUTTON || g_val[i] == pv) continue;
+                g_val[i] = pv; g_flashAt[i] = nowT;
+            }
         float y = ry0;
         text(F_HEAD, rx0, y, p->title, C(COL_TEXT, 1));
         /* 0.9.31: the page's subtitle (the mod's tagline) is no longer shown - Colton */
@@ -2308,13 +2350,28 @@ static void draw_menu(float W, float H, const Input *in)
             if (y1 < vy0 || y0 > vy1) continue;
             int off = ROW_OFF(p, i);
             if (off) {                              /* shown, but it takes no clicks until its switch is on */
-                if (inView && hit(in, rx0, y0, rx1, y1) && in->pressed) g_focusRow = (int)i;
+                if (inView && hit(in, rx0, y0, rx1, y1) && in->pressed) {
+                    g_focusRow = (int)i;
+                    /* 0.9.33: clicking it says why it's locked (and the row flashes) */
+                    wchar_t why[240]; const wchar_t *r = lock_reason(p, (int)i);
+                    if (r) _snwprintf(why, 239, L"\"%ls\" is locked: %ls.", p->label[i], r);
+                    else if (p->needs[i] == (int)i) _snwprintf(why, 239, L"\"%ls\" is locked by %ls right now.", p->label[i], p->title);
+                    else _snwprintf(why, 239, p->needsOff[i] ? L"\"%ls\" is locked: turn off \"%ls\" first." : L"\"%ls\" is locked: turn on \"%ls\" first.",
+                                    p->label[i], p->label[p->needs[i]]);
+                    why[239] = 0;
+                    set_status(why); g_flashAt[i] = nowT;
+                }
                 in = &g_noInput; inView = 0;
             }
             int over = inView && hit(in, rx0, y0, rx1, y1);
             if ((int)i == g_focusRow) { rect_h(rx0, y0, rx1, y1, C(0x4A3D2C, 1), C(0x372D21, 1)); rect_v(rx0, y0, rx0 + 3 * s, y1, C(COL_ACCENT, 1), C(COL_ACCENT, 0.6f)); }
             if ((int)i == g_focusRow && g_navOn && g_navZone == 1) frame(rx0, y0, rx1, y1, 2 * s, C(0xF0C060, 1));
             else if (over && (int)i != g_focusRow) rect_h(rx0, y0, rx1, y1, C(0x3A3124, 1), C(0x2E271D, 1));
+            if (g_flashAt[i] && nowT - g_flashAt[i] < 900) {      /* 0.9.33: the mod changed this row itself - a short flash */
+                float a = 1.f - (float)(nowT - g_flashAt[i]) / 900.f;
+                rect(rx0, y0, rx1, y1, C(0xB0483A, 0.45f * a * a));
+                rect_v(rx0, y0, rx0 + 3 * s, y1, C(0xE06A50, a), C(0xE06A50, 0.6f * a));
+            }
             if (over && in->pressed) g_focusRow = (int)i;
             text_fit(F_BODY, rx0 + 10 * s, mid - g_fonts[F_BODY].lineH / 2.f, cx0 - rx0 - 20 * s, p->label[i],
                      off ? C(COL_TEXT_DIM, 0.55f) : p->type[i] != SET_BUTTON && g_val[i] != p->val[i] ? C(COL_ACCENT, 1) : C(COL_TEXT, 1));
@@ -2329,7 +2386,13 @@ static void draw_menu(float W, float H, const Input *in)
                 /* switch */
                 float sw = 58 * s, sh = 26 * s, sx1 = rx1 - 10 * s, sx0 = sx1 - sw, sy0 = mid - sh / 2;
                 int on = g_val[i] >= 0.5;
-                draw_switch(sx0, sy0, sw, sh, on, over);
+                {   /* 0.9.33: the knob slides to where the value is */
+                    float tgt = on ? 1.f : 0.f, k = dt * 14.f; if (k > 1) k = 1;
+                    g_knob[i] += (tgt - g_knob[i]) * k;
+                    if (fabsf(tgt - g_knob[i]) < 0.01f) g_knob[i] = tgt;
+                    draw_switch_t(sx0, sy0, sw, sh, g_knob[i]);
+                    (void)over;
+                }
                 text(F_SMALL, sx0 - text_w(F_SMALL, on ? L"On" : L"Off") - 10 * s, mid - g_fonts[F_SMALL].lineH / 2.f, on ? L"On" : L"Off", C(COL_TEXT_DIM, 1));
                 if (over && in->pressed) { g_val[i] = on ? 0 : 1; g_dirty = 1; }
             } else if (p->type[i] == SET_INT && p->choice[i][0]) {
@@ -2422,7 +2485,10 @@ static void draw_menu(float W, float H, const Input *in)
             helpBuf[599] = 0;
             if (ROW_OFF(p, g_focusRow)) {       /* say what unlocks it */
                 size_t L = wcslen(helpBuf);
-                _snwprintf(helpBuf + L, 599 - L, p->needsOff[g_focusRow] ? L"\nTurn off \"%ls\" to change this." : L"\nTurn on \"%ls\" to change this.", p->label[p->needs[g_focusRow]]);
+                const wchar_t *r = lock_reason(p, g_focusRow);
+                if (r) _snwprintf(helpBuf + L, 599 - L, L"\nLocked: %ls.", r);                      /* 0.9.33: the mod's reason */
+                else if (p->needs[g_focusRow] == g_focusRow) _snwprintf(helpBuf + L, 599 - L, L"\nLocked by %ls right now.", p->title);   /* 0.9.33: a switch that locks itself */
+                else _snwprintf(helpBuf + L, 599 - L, p->needsOff[g_focusRow] ? L"\nTurn off \"%ls\" to change this." : L"\nTurn on \"%ls\" to change this.", p->label[p->needs[g_focusRow]]);
                 helpBuf[599] = 0;
             }
             help = helpBuf;
@@ -2437,7 +2503,10 @@ static void draw_menu(float W, float H, const Input *in)
     text_wrap(F_SMALL, px + pad + 12 * s, fy + 10 * s, hx1 - px - pad - 24 * s, help, C(COL_TEXT, 1), 6);
     /* status above the buttons */
     float bx = px + pw - pad - 3 * bw - 20 * s;
-    if (g_status[0] && GetTickCount64() < g_statusUntil) text_fit(F_SMALL, bx, fy + 8 * s, 3 * bw + 20 * s, g_status, C(COL_ACCENT, 1));
+    if (g_status[0] && GetTickCount64() < g_statusUntil) {      /* 0.9.33: wraps onto as many lines as fit above the buttons */
+        int lines = (int)((by - fy - 12 * s) / g_fonts[F_SMALL].lineH); if (lines < 1) lines = 1;
+        text_wrap(F_SMALL, bx, fy + 8 * s, 3 * bw + 20 * s, g_status, C(COL_ACCENT, 1), lines);
+    }
     if (t->kind == TAB_KEYS) {
         if (button(in, bx + bw + 10 * s, by, bx + 2 * bw + 10 * s, by + bh, L"Defaults", 0, g_capPage < -1)) keys_defaults();
     }
